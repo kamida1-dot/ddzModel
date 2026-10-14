@@ -12,3 +12,10 @@ venv/
 # 日志与临时文件
 *.log
 *.tmp
+
+# 训练产物（可再生产，不进仓库）
+ddz/ckpt/
+*.pt
+
+# 评估报告输出
+ddz/report/
