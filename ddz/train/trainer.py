@@ -12,11 +12,11 @@
 Trainer.update() 的步骤：
 
   1) 采样一批
-        states[B,169], actions[B,30], targets[B] = self.buffer.sample(cfg.batch_size, self.device)
+        states[B,445], actions[B,90], targets[B] = self.buffer.sample(cfg.batch_size, self.device)
      样本不足（len(buffer) < batch_size）时直接 return None —— 别用一两条样本更新
 
   2) 拼输入（这一步就是打分流程里的 s ⊕ a）
-        x = torch.cat([states, actions], dim=1)        # [B, 199]
+        x = torch.cat([states, actions], dim=1)        # [B, 535]
 
   3) 前向
         pred = self.net(x)                             # [B, 1]
@@ -47,7 +47,7 @@ import torch
 
 from encoding import ACTION_DIM, STATE_DIM
 
-INPUT_DIM = STATE_DIM + ACTION_DIM      # 199
+INPUT_DIM = STATE_DIM + ACTION_DIM      # 535
 
 
 class Trainer:

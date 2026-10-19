@@ -36,7 +36,7 @@ class Buffer:
         self._items.clear()
 
     def sample(self, batch_size, device=None):
-        """随机采一批，返回 (states[B,169], actions[B,30], targets[B]) 三个张量。"""
+        """随机采一批，返回 (states[B,445], actions[B,90], targets[B]) 三个张量。"""
         batch = self._rng.sample(self._items, min(batch_size, len(self._items)))
         states = torch.tensor([s for s, _, _ in batch], dtype=torch.float32)
         actions = torch.tensor([a for _, a, _ in batch], dtype=torch.float32)

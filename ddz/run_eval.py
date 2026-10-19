@@ -24,7 +24,7 @@ from train.config import Config
 
 CKPT = "ckpt/qnet.pt"
 OUT = "report/index.html"
-PORT = 8000
+PORT = 8126
 DEFAULT_GAMES = 200
 
 
@@ -57,15 +57,25 @@ def load_net(device):
 
 
 def serve(port=PORT):
-    """起一个静态服务器，让手机能通过局域网访问 report/ 目录。"""
+    """起一个静态服务器，让手机能通过局域网访问 report/ 目录。
+
+    端口被别的软件独占（本机 8000 就被酷狗长期占着）时自动换一个空闲端口 ——
+    实际端口以打印出来的为准。
+    """
     import http.server
     import socketserver
 
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory="report")
-    with socketserver.TCPServer(("0.0.0.0", port), handler) as httpd:
+    try:
+        httpd = socketserver.TCPServer(("0.0.0.0", port), handler)
+    except OSError:
+        httpd = socketserver.TCPServer(("0.0.0.0", 0), handler)
+    with httpd:
+        real = httpd.server_address[1]
         print()
         print("=" * 50)
-        print(f"  手机浏览器打开   http://{lan_ip()}:{port}")
+        print(f"  本机浏览器打开   http://127.0.0.1:{real}")
+        print(f"  手机浏览器打开   http://{lan_ip()}:{real}")
         print("  （手机需和电脑连同一个 WiFi）")
         print("  按 Ctrl+C 停止服务")
         print("=" * 50)

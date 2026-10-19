@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>斗地主 · 人机对战</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="topbar">
+    <div class="brand">
+      <span class="title">斗地主</span>
+      <span class="subtitle">人机对战</span>
+    </div>
+    <div id="turnText" class="turn-text"></div>
+    <button id="btnRestart" class="btn btn-ghost" type="button">重新开始</button>
+  </header>
+
+  <div id="notice" class="notice hidden" role="status"></div>
+
+  <main id="table">
+    <!-- 座位按逆时针出手：你(下) → 电脑A(右上) → 电脑B(左上) -->
+    <section class="seat seat-topleft" id="seat2">
+      <div class="seat-head">
+        <span class="seat-name">电脑B</span>
+        <span class="role-badge" data-role="2">农民</span>
+      </div>
+      <div class="seat-backs" data-backs="2"></div>
+      <div class="seat-count" data-count="2">17 张</div>
+    </section>
+
+    <section class="seat seat-topright" id="seat1">
+      <div class="seat-head">
+        <span class="seat-name">电脑A</span>
+        <span class="role-badge" data-role="1">农民</span>
+      </div>
+      <div class="seat-backs" data-backs="1"></div>
+      <div class="seat-count" data-count="1">17 张</div>
+    </section>
+
+    <div id="center">
+      <div id="bottomCards" class="bottom-cards"></div>
+      <div id="lastPlay" class="last-play"></div>
+    </div>
+  </main>
+
+  <section id="humanArea">
+    <div class="human-head">
+      <span class="seat-name">你</span>
+      <span class="role-badge" data-role="0">农民</span>
+      <span id="humanCount" class="seat-count">17 张</span>
+    </div>
+    <div id="humanHand" class="hand"></div>
+    <div id="actions" class="actions">
+      <button id="btnPass" class="btn btn-pass hidden" type="button">不出</button>
+      <button id="btnPlay" class="btn btn-play" type="button" disabled>出牌</button>
+    </div>
+  </section>
+
+  <section id="history" class="history">
+    <div class="history-title">对局记录</div>
+    <div id="historyList" class="history-list"></div>
+  </section>
+
+  <div id="result" class="result hidden">
+    <div id="resultText" class="result-text"></div>
+    <button id="btnRestart2" class="btn btn-ghost" type="button">重新开始</button>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+</div>
+
+<!-- 引入顺序不能改：规则引擎 → 编码器 → 推理后端 → 权重 → 界面控制 -->
+<script src="js/engine.js"></script>
+<script src="js/encoding_v2.js"></script>
+<script src="js/lite_net_v2.js"></script>
+<script src="js/weights_v22.js"></script>
+<script src="js/game_ui.js"></script>
+</body>
+</html>

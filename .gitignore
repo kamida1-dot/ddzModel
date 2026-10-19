@@ -17,5 +17,22 @@ venv/
 ddz/ckpt/
 *.pt
 
+# numpy 权重（给人机对战 + 打包 exe 用，可再生产）
+*.npz
+
+# PyInstaller 打包产物
+ddz/build/
+ddz/dist/
+ddz/*.spec
+
 # 评估报告输出
 ddz/report/
+
+# 本地 Android 工具链（约 1GB，不进仓库）
+.toolchain/
+
+# Android 构建产物（可再生产）
+ddz/android_app/build/
+
+# Trae 分享产物
+.trae-html-share-packages/

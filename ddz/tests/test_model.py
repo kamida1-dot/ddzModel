@@ -9,8 +9,7 @@ from model import INPUT_DIM, QNet
 
 
 def test_input_dim():
-    assert INPUT_DIM == 199                     # 169 + 30
-    assert INPUT_DIM == STATE_DIM + ACTION_DIM
+    assert INPUT_DIM == STATE_DIM + ACTION_DIM   # 445 + 90 = 535
 
 
 def test_forward_shape():
@@ -29,7 +28,7 @@ def test_single_sample_and_finite():
 def test_param_count():
     net = QNet()
     n = sum(p.numel() for p in net.parameters())
-    assert 500_000 < n < 800_000                # 约 62.8 万
+    assert 700_000 < n < 900_000                # 约 80.0 万（输入 535 维）
 
 
 def test_backward_flows():

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  斗地主演示 App —— 最小安卓工程，不含任何第三方依赖。
+  界面全部由 assets/ 下的网页承担（WebView 加载 file:///android_asset/index.html），
+  这样"规则引擎 + 模型推理"在手机上跑的就是训练时那一套 JS，不必再维护一份 Java 实现。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.kamida.ddz">
+
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
+
+    <application
+        android:label="@string/app_name"
+        android:allowBackup="true"
+        android:hardwareAccelerated="true"
+        android:theme="@android:style/Theme.NoTitleBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

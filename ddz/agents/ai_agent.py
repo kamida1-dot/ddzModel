@@ -3,8 +3,8 @@
 这是"模型出牌"的唯一实现处：自博弈采集和后续评估都走它。
 
 打分流程（前面讲过的设计）：
-    s_vec = encode_state(game, p)              # 169 维，本局面算一次
-    每个候选 a 拼成 s_vec ⊕ a_vec（199）        # 一次批量前向，GPU 并行
+    s_vec = encode_state(game, p)              # 445 维，本局面算一次
+    每个候选 a 拼成 s_vec ⊕ a_vec（535）        # 一次批量前向，GPU 并行
     得到每个候选的 q → ε-greedy 选动作
 
 两个 PyTorch 细节：

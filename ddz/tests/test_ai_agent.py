@@ -7,7 +7,7 @@ import math
 import torch
 
 from agents.ai_agent import AIAgent
-from encoding import encode_state
+from encoding import STATE_DIM, encode_state
 from env.game import Game
 from model import QNet
 
@@ -30,7 +30,7 @@ def test_score_shape_and_range():
 
 def test_score_empty_actions():
     agent = make_agent()
-    assert agent.score([0.0] * 169, []) == []
+    assert agent.score([0.0] * STATE_DIM, []) == []
 
 
 def test_choose_returns_legal_action():

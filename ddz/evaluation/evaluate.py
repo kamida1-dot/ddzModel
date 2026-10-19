@@ -98,10 +98,15 @@ def _with_rates(s):
     }
 
 
-def full_evaluation(net, device=None, games=DEFAULT_GAMES, seed=0):
-    """模型评估 + 随机基准，打包成报告需要的字典。"""
+def full_evaluation(net, device=None, games=DEFAULT_GAMES, seed=0, baseline=None):
+    """模型评估 + 随机基准，打包成报告需要的字典。
+
+    baseline：已经算好的基准（_with_rates 的产物）。训练中反复评估时把它传进来复用 ——
+    基准跟训练无关，每次重算纯属浪费一半时间。
+    """
     model = _with_rates(evaluate(net, device, games, seed))
-    baseline = _with_rates(evaluate(None, None, games, seed))
+    if baseline is None:
+        baseline = _with_rates(evaluate(None, None, games, seed))
     return {
         "games": games,
         "seed": seed,
