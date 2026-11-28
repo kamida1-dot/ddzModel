@@ -1,7 +1,12 @@
 """本机实时面板 —— 训练时打开浏览器就能看曲线，不用等训练结束。
 
-结构：DASHBOARD_HTML 单文件页面 + _Handler 两个路由（"/" 页面、"/live.json" 数据）+ start_server 后台线程（与训练同进程，Ctrl+C 一起停）；JS 每 2 秒 fetch 一次 /live.json 重画。
+结构：DASHBOARD_HTML 单文件页面 + _Handler 三个路由（"/" 页面、"/live.json" 自博弈评估数据、"/douzero.json" vs DouZero 双剧本数据）+ start_server 后台线程（与训练同进程，Ctrl+C 一起停）；JS 每 2 秒 fetch 两个数据源重画。
+
+douzero 数据源：live.json 同目录的 douzero_data.js（内容形如 "var DZ_DATA = {...};"，由 run_train_v2 定期重写）；服务端剥壳校验后转 JSON 下发，文件不存在或损坏时返回空壳，页面显示占位文案。
 """
+import json
+import os
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -104,6 +109,13 @@ circle.line-peasant { fill: var(--s-peasant); stroke: none; }
 .sw-landlord { background: var(--s-landlord); }
 .sw-peasant { background: var(--s-peasant); }
 .sw-base { background: var(--muted); }
+.sw-dzA { background: var(--s-landlord); }
+.sw-dzB { background: var(--s-peasant); }
+.line-dzA { fill: none; stroke: var(--s-landlord); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.line-dzB { fill: none; stroke: var(--s-peasant); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+circle.line-dzA { fill: var(--s-landlord); stroke: none; }
+circle.line-dzB { fill: var(--s-peasant); stroke: none; }
+.dz-final { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: 0.85; }
 .table-wrap { overflow-x: auto; margin-top: 6px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { text-align: right; padding: 7px 8px; white-space: nowrap; }
@@ -166,6 +178,19 @@ footer code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; 
       <span><i class="sw sw-landlord"></i>模型当地主</span>
       <span><i class="sw sw-peasant"></i>模型当农民</span>
       <span><i class="sw sw-base"></i>随机基准（虚线）</span>
+    </div>
+  </div>
+
+  <div class="card chart-card">
+    <div class="chart-head">
+      <span>vs DouZero · 双剧本胜率</span>
+      <span class="hint">横轴 = 训练局数 · 更新于 <span id="dz-upd">—</span></span>
+    </div>
+    <div id="chart-dz"></div>
+    <div class="legend">
+      <span><i class="sw sw-dzA"></i>剧本 A：模型地主</span>
+      <span><i class="sw sw-dzB"></i>剧本 B：模型双农民</span>
+      <span><i class="sw sw-base"></i>全 DouZero 基线（虚线）</span>
     </div>
   </div>
 
@@ -270,6 +295,64 @@ function renderTable(points) {
   }).join("");
 }
 
+/* vs DouZero 双剧本曲线：A = 模型地主（蓝）、B = 模型双农民（黄），
+   横虚线 = 全 DouZero 基线，竖虚线 = 训练结束后的 final 复测点 */
+function drawDz(d) {
+  var el = $("chart-dz");
+  var pts = (d && d.points) || [];
+  if (!pts.length) {
+    el.innerHTML = '<p class="empty">还没有 vs DouZero 评估点 —— 启用 douzero-prob 且训练到达第一个评估点后，这里会长出曲线。</p>';
+    $("dz-upd").textContent = "—";
+    return;
+  }
+  var W = 860, H = 240, PL = 46, PR = 16, PT = 14, PB = 26;
+  var lastEp = pts[pts.length - 1].ep || 0;
+  var finEp = (d.final && d.final.ep) || 0;
+  var xmax = Math.max(lastEp, finEp, 1);
+  var px = function (e) { return PL + (e / xmax) * (W - PL - PR); };
+  var py = function (v) { return PT + (1 - v) * (H - PT - PB); };
+  var out = "";
+
+  [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+    var y = py(v);
+    out += '<line class="grid" x1="' + PL + '" y1="' + y + '" x2="' + (W - PR) + '" y2="' + y + '"/>';
+    out += '<text class="axis" x="' + (PL - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(v * 100) + '%</text>';
+  });
+
+  var b = d.baseline || {};
+  [["A", b.A], ["B", b.B]].forEach(function (pair) {
+    if (pair[1] == null) { return; }
+    var y = py(pair[1] / 100);
+    out += '<line class="base-line" x1="' + PL + '" y1="' + y + '" x2="' + (W - PR) + '" y2="' + y + '"/>';
+    out += '<text class="axis" x="' + (W - PR) + '" y="' + (y - 7) + '" text-anchor="end">基线' + pair[0] + " " + pair[1] + "%</text>";
+  });
+
+  [["A", "line-dzA"], ["B", "line-dzB"]].forEach(function (pair) {
+    var key = pair[0], cls = pair[1];
+    var series = pts.filter(function (p) { return p[key] != null; });
+    if (series.length > 1) {
+      out += '<polyline class="' + cls + '" points="' +
+             series.map(function (p) { return px(p.ep) + "," + py(p[key] / 100); }).join(" ") + '"/>';
+    }
+    series.forEach(function (p) {
+      out += '<circle class="' + cls + '" cx="' + px(p.ep) + '" cy="' + py(p[key] / 100) + '" r="3"/>';
+    });
+  });
+
+  if (d.final && d.final.ep != null) {
+    var fx = px(d.final.ep);
+    out += '<line class="dz-final" x1="' + fx + '" y1="' + PT + '" x2="' + fx + '" y2="' + (H - PB) + '"/>';
+    out += '<text class="axis" x="' + fx + '" y="' + (PT + 10) + '" text-anchor="middle">final A ' +
+           d.final.A + "% / B " + d.final.B + "%</text>";
+  }
+
+  out += '<text class="axis" x="' + PL + '" y="' + (H - 8) + '" text-anchor="start">0</text>';
+  out += '<text class="axis" x="' + (W - PR) + '" y="' + (H - 8) + '" text-anchor="end">' + xmax + " 局</text>";
+
+  el.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img">' + out + "</svg>";
+  $("dz-upd").textContent = (d && d.updated_at) || "—";
+}
+
 function render(d) {
   var L = d.latest || {};
   $("ep").textContent = (L.episode == null) ? "—" : L.episode;
@@ -317,8 +400,17 @@ function tick() {
     .catch(function () { $("conn").textContent = " · 连接断开（训练/服务是不是停了？）"; });
 }
 
+function tickDz() {
+  fetch("/douzero.json?t=" + Date.now(), { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { drawDz(d); })
+    .catch(function () { });
+}
+
 tick();
+tickDz();
 setInterval(tick, __POLL_MS__);
+setInterval(tickDz, __POLL_MS__);
 </script>
 </body>
 </html>
@@ -329,6 +421,7 @@ class _Server(ThreadingHTTPServer):
     """把数据文件路径挂在 server 上，handler 就能读到（handler 没法接构造参数）。"""
 
     stats_path = "report/live.json"
+    douzero_path = "report/douzero_data.js"
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -353,6 +446,19 @@ class _Handler(BaseHTTPRequestHandler):
                 # 训练还没写出第一份快照 —— 给一个合法的空壳，页面自己会显示"等待数据"
                 body = b'{"status": "waiting", "latest": {}, "points": []}'
             self._respond(body, "application/json; charset=utf-8")
+        elif route == "/douzero.json":
+            body = None
+            try:
+                with open(self.server.douzero_path, encoding="utf-8") as f:
+                    m = re.search(r"\{.*\}", f.read(), re.S)
+                if m:
+                    json.loads(m.group(0))          # 先校验是合法 JSON 再下发
+                    body = m.group(0).encode("utf-8")
+            except (OSError, ValueError):
+                body = None
+            if body is None:
+                body = b'{"points": []}'
+            self._respond(body, "application/json; charset=utf-8")
         else:
             self._respond(b"not found", "text/plain; charset=utf-8", status=404)
 
@@ -371,6 +477,7 @@ def start_server(stats_path, port=DEFAULT_PORT, host="127.0.0.1"):
     except OSError:
         httpd = _Server((host, 0), _Handler)
     httpd.stats_path = stats_path
+    httpd.douzero_path = os.path.join(os.path.dirname(os.path.abspath(stats_path)), "douzero_data.js")
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     real_port = httpd.server_address[1]
     return httpd, f"http://127.0.0.1:{real_port}/"

@@ -146,6 +146,7 @@ Windows 是 spawn，三条硬要求：
 - vs DouZero 专项评估：双剧本各 `eval_douzero_games` 局、ε=0、seed 随 ep 前进、不入训练集；learner 侧 `opp_frozen=1.0`（与训练侧一致）。
 - 公平基线（不随训练变化）：`DZ_BASELINE = {A: 40.4, B: 59.6, n: 240}`（三 DouZero 互打，2026-10-20 测定）。
 - `douzero_data.js` 重写时**必须保留手工写入的 final 复测点**；续跑必须先读回历史评估点，否则轨迹被覆盖成只剩起点。
+- 实时面板的 `/douzero.json` 路由读取 `live.json` 同目录的 `douzero_data.js`（剥壳校验后下发，文件缺失/损坏返回空壳）；前端 2 秒轮询画出双剧本曲线 + 基线 + final 竖虚线。
 - LiveStats 构造即落盘覆盖旧文件——续跑必须**先读旧曲线再构造**，最后 flush。
 - `--until HH:MM` 按墙上时钟停，不用局数（速率波动会跑偏）；到点/异常/Ctrl+C 一律先存权重再退出。
 
