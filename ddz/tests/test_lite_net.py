@@ -1,12 +1,5 @@
 """验收测试：numpy 推理后端（与 torch 数值等价 / 与 AIAgent 打分一致 / 打包保持零 torch）。
-
-运行（在 ddz/ 目录下）：python -m pytest tests/test_lite_net.py -q
-
-为什么这个文件最该被认真写：
-    exe 能不能小到"发得出去"，全押在"人机对战这条链上没有 torch"这一件事上。
-    而 numpy 版必须跟训练出来的 torch 版**逐位一致**，否则发给别人的就是另一个模型。
-    所以这里两类测试：① 等价性 ② 防止 torch 被重新引进来。
-"""
+运行（在 ddz/ 目录下）：python -m pytest tests/test_lite_net.py -q"""
 import pathlib
 import re
 
@@ -27,12 +20,7 @@ TORCH_IMPORT = re.compile(r"^[ \t]*(?:import|from)[ \t]+torch\b", re.MULTILINE)
 # ============ 守住"零 torch"这条性质 ============
 
 def test_distributed_tool_stays_torch_free():
-    """play.py / lite_net.py 都不许 import torch。
-
-    PyInstaller 会顺着 import 把整个 torch 打进包里 —— 你的 torch 是 CUDA 版、
-    目录 4.2 GB，一进来 exe 就从几十 MB 变成 1~2 GB，直接发不出去。
-    这条守卫就是为了防止以后有人顺手 `import torch` 把它改回去。
-    """
+    """play.py / lite_net.py 都不许 import torch：PyInstaller 会顺着 import 打进 CUDA 版 torch，exe 从几十 MB 变 GB 级。"""
     for name in ("play.py", "lite_net.py"):
         src = (ROOT / name).read_text(encoding="utf-8")
         assert TORCH_IMPORT.search(src) is None, f"{name} 里 import 了 torch，exe 会变成 GB 级"

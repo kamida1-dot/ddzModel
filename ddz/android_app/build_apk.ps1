@@ -63,7 +63,7 @@ Write-Host '[2/6] aapt2 link（打包资源 + assets，生成 R.java）...'
 & $Aapt2 link -o $Base -I $AJar --manifest AndroidManifest.xml `
     -A assets --java $Gen `
     --min-sdk-version 21 --target-sdk-version 34 `
-    --version-code 3 --version-name 2.3 $ResZip
+    --version-code 4 --version-name 2.4 $ResZip
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link 失败' }
 
 Write-Host '[3/6] javac 编译 Java 源码 ...'

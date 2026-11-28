@@ -1,17 +1,6 @@
-"""v2 训练循环 —— LSTM 版参数更新。
+"""v2 训练循环 —— LSTM 版参数更新：前向先从"序列 + mask"算记忆向量，再打分算 MSE。
 
-与 v1 的 Trainer 区别只有一个：前向要先从"序列 + mask"算出记忆向量。
-
-    1) 采样一批
-         static[B,169], frames[B,T,93], mask[B,T], actions[B,90], targets[B] = buffer.sample(...)
-    2) 序列 → 记忆：memory = net.encode_seq(frames, mask)          # [B,128]
-    3) 打分：pred = net(static, memory, actions)                   # [B,1]
-    4) 损失：L = (Q − G)²
-    5) 三步套路：zero_grad → backward → step
-
-两个必须守住的点（v1 已经踩过的坑）：
-    - 优化器只在 __init__ 里建一次并持久化，update 里不重建（否则 Adam 的动量每步清零）
-    - update 里不能加 @torch.no_grad()（训练需要梯度）
+优化器只在 __init__ 建一次（否则 Adam 动量每步清零）；update 里不能加 @torch.no_grad()。
 """
 import torch
 import torch.nn.functional as F

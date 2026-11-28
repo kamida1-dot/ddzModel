@@ -1,18 +1,7 @@
-"""v2 的 numpy 推理后端 —— 让"坐下来跟模型对打"这条链完全不依赖 PyTorch，好打包成小 exe。
+"""v2 的 numpy 推理后端（LSTM 版）—— 让"坐下来跟模型对打"这条链完全不依赖 PyTorch，好打包成小 exe。
 
-为什么不塞进 lite_net.py：
-    v1 那个只认四层全连接（199 → 512×3 → 1）。v2 多了 LSTM，权重键名、计算、
-    "记忆从哪来"全都变了，硬合成一个文件只会让两边都难读。所以并列一个。
-
-两个必须和 torch 侧对齐的点（tests/test_lite_net_v2.py 盯着）：
-    1) **门顺序**：PyTorch 的 `weight_ih_l0` / `weight_hh_l0` 都是 [4H, ·]，
-       四块按 **i, f, g, o**（输入门 / 遗忘门 / 候选 / 输出门）排列 —— 不是 i,f,o,g。
-       顺序搞反了不会报错，只会算出一个"很像但不一样"的模型。
-    2) **记忆的来源**：和 torch 侧一样，每一步都**从零重算整条序列**，不做增量维护。
-       既然两边跑的是同一个算法，数值才谈得上逐位对齐。
-
-铁律：本文件不许 import torch（PyInstaller 会顺着 import 把 4.2 GB 的 CUDA 版 torch
-      塞进 exe）。export_npz_v2.py 才允许出现 torch，而它不参与打包。
+必须和 torch 侧对齐：LSTM 门顺序 i, f, g, o（搞反不报错只会算出"很像但不一样"的模型）；
+记忆每步从零重算整条序列、不做增量维护。铁律：本文件不许 import torch（torch 只允许出现在 export_npz_v2.py，它不参与打包）。
 """
 import random
 

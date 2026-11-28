@@ -1,20 +1,6 @@
-"""纯 numpy 推理后端 —— 让人机对战工具能脱离 PyTorch、打包成"发得出去"的小 exe。
-
-为什么需要它：
-    训练用的 torch 是 CUDA 版，光它自己就 **4.2 GB**。把它打进 exe，成品 1~2 GB，根本发不出去。
-    但这个 Q 网络就是四层全连接：
-        535 → 512 → 512 → 512 → 1
-    一次前向只是几次矩阵乘法 + ReLU，十几行 numpy 就够 —— 换掉之后 exe 只有几十 MB。
-
-正确性靠什么保证：
-    forward() 必须和 model.QNet 完全对齐。tests/test_lite_net.py 用同一组随机输入
-    同时跑 torch 版和 numpy 版，要求最大绝对误差 < 1e-5。这个测试绿了，
-    就说明 numpy 版的"棋力"跟训练出来的模型完全一致，不是另一个近似模型。
-
-分工（重要）：
-    lite_net.py   —— 只读权重、只做前向，**这个文件不许 import torch**
-                     （PyInstaller 会顺着 import 把 torch 整个塞进包里，那就白干了）
-    export_npz.py —— 负责 .pt → .npz 的转换，torch 只出现在那里，而它不参与打包
+"""纯 numpy 推理后端 —— 让人机对战工具脱离 PyTorch、打包成小 exe；forward 必须与 model.QNet 对齐
+（tests/test_lite_net.py 要求最大绝对误差 < 1e-5）。分工：本文件只读权重、只做前向，不许 import torch；
+.pt → .npz 的转换在 export_npz.py（它不参与打包）。
 """
 import random
 
@@ -44,9 +30,8 @@ class LiteQNet:
 
 
 class LiteAgent:
-    """与 agents.AIAgent 行为等价，但打分走 numpy。
+    """与 agents.AIAgent 行为等价（控制流逐行对齐 choose），但打分走 numpy。
 
-    控制流逐行对齐 AIAgent.choose：单一动作直接短路 → ε 探索 → 打分取最大。
     ε=0 时两者在同一局面上给出完全相同的动作（tests/test_lite_net.py 盯着这条）。
     """
 

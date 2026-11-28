@@ -1,16 +1,6 @@
 /*
- * v2 的 JS 推理后端 —— 浏览器版，等价于 Python 的 ddz/lite_net_v2.py。
- *
- * 两个必须和 Python/torch 侧对齐的点（tools/crosscheck_encoding.js 与本文件的自检盯着）：
- *   1) 门顺序：PyTorch 的 weight_ih / weight_hh 都是 [4H, ·]，四块按 i, f, g, o
- *      （输入门 / 遗忘门 / 候选 / 输出门）排列 —— 不是 i,f,o,g。搞反不报错，
- *      只会算出一个"很像但不一样"的模型。
- *   2) 记忆来源：每步都从零重算整条序列，不做增量维护 (h, c)。推理与训练共用
- *      同一条前向路径，模型才不会自我欺骗。
- *
- * 权重合同（由 tools/export_weights_js.py 生成，键名与 export_npz_v2.py 一致）：
- *   lstm_w_ih [4H,93] / lstm_w_hh [4H,H] / lstm_b_ih [4H] / lstm_b_hh [4H]
- *   w1..w4 / b1..b4（打分头四层，顺序 = LSTMQNet.head 的层顺序）
+ * v2 的 JS 推理后端 —— 浏览器版，等价于 Python 的 ddz/lite_net_v2.py。与 torch 侧对齐的两点：门顺序 i,f,g,o（PyTorch weight_ih/weight_hh 为 [4H,·] 四块，搞反不报错只会算出"像而不一样"的模型）；记忆每步从零重算整条序列，不做增量维护 (h, c)。
+ * 权重合同（tools/export_weights_js.py 生成，键名与 export_npz_v2.py 一致）：lstm_w_ih [4H,93] / lstm_w_hh [4H,H] / lstm_b_ih [4H] / lstm_b_hh [4H] + w1..w4 / b1..b4（打分头四层，顺序 = LSTMQNet.head 层顺序）。
  */
 (function (root) {
   'use strict';

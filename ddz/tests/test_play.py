@@ -1,13 +1,5 @@
-"""验收测试：人机对战工具（显示格式化 / 输入校验 / 整局脚本化驱动 / 战绩统计）。
-
-运行（在 ddz/ 目录下）：python -m pytest tests/test_play.py -q
-
-说明：
-    1) 交互式 input() 没法在测试里敲键盘，所以 play.py 把"问人"抽成了可注入的 ask 参数 ——
-       测试用一个脚本化的 ask 就能把一整局跑完，这才是端到端验收。
-    2) 这个文件**刻意不依赖 torch**（跟 play.py 一样）—— 权重要是手搓的 numpy 数组，
-       保证"人机对战工具可以完全脱离 torch 运行"这条性质被测试盯着。
-"""
+"""验收测试：人机对战工具（显示格式化 / 输入校验 / 整局脚本化驱动 / 战绩统计）。运行（在 ddz/ 目录下）：python -m pytest tests/test_play.py -q
+"问人"抽成可注入的 ask 参数（交互 input 无法在测试里敲键盘）；本文件刻意不依赖 torch（与 play.py 一致）。"""
 import numpy as np
 
 from encoding import ACTION_DIM
@@ -22,11 +14,7 @@ SILENT = lambda *args, **kwargs: None          # noqa: E731  （测试里就是�
 
 
 class ScriptedAsk:
-    """按剧本依次回答的 ask；剧本用完后一直回答 '1'。
-
-    '1' 永远是合法输入（跟牌时=不要，领出时=最小的一手），所以"清空剧本"就等于
-    "让这个人一直随便出牌"，足以把一整局跑完 —— 这是端到端验收的关键。
-    """
+    """按剧本依次回答的 ask；剧本用完后一直回答 '1'（'1' 永远合法：跟牌=不要，领出=最小一手，足以跑完整局）。"""
 
     def __init__(self, replies):
         self.replies = list(replies)

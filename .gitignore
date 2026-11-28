@@ -17,6 +17,9 @@ venv/
 ddz/ckpt/
 *.pt
 
+# 外部预训练权重（Apache-2.0，可从 HuggingFace 重新下载）
+ddz/baselines/douzero_WP/
+
 # numpy 权重（给人机对战 + 打包 exe 用，可再生产）
 *.npz
 

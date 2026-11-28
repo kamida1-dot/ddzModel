@@ -1,30 +1,6 @@
-"""多进程采集 —— 主进程只训练，牌局模拟分给 N 个常驻 worker 进程。
+"""多进程采集 —— 主进程只训练，牌局模拟分给 N 个常驻 worker 进程；权重按"块"下发（None = 沿用手上的），容忍少量 staleness。
 
-为什么要多进程而不是多线程（细节见 docs/v2_lstm_and_multiprocess.md §3.1）：
-    CPython 有 GIL，牌局模拟几乎全是 Python 层代码，多线程并行度为 0。
-    实测 v1：采集 21.4 局/秒，而参数更新 130.5 次/秒（batch 256）→
-    训练只占 0.4% 的时间，GPU 92% 以上在等 CPU。瓶颈就在这儿。
-
-权重怎么下发（最容易把收益吃光的地方）：
-    **不是每局都传**。state_dict 有 3 MB 多，按 150 局/秒算就是 500 MB/s 的
-    pickle 流量，比省下来的计算还贵。这里按"一块（chunk）"下发：
-        一个任务 = (权重, 起始 seed, 局数, ε, 对手概率)
-    worker 拿着这份权重连着跑 N 局再回传；权重为 None 表示"沿用你手上那份"。
-    代价是最多落后若干块（staleness）—— 由主循环的 broadcast 间隔控制，
-    相对一晚上几百万局可以忽略。
-
-Windows 是 spawn，不是 fork（三条硬要求）：
-    1) worker 函数必须在模块顶层，参数必须可 pickle（所以传 Config，不传 net）；
-    2) 顶层不许建网络、碰 GPU —— 否则每个子进程都会重复初始化；
-    3) worker 里 torch.set_num_threads(1)：主进程单跑时默认 14 线程，
-       N 个进程各开 14 线程会互相抢到只剩零头。
-
-两种调度（都在本文件里，跑训练用异步那个）：
-    ActorPool     —— 同步轮次：下发一轮 → 收齐 → 训练 → 下一轮。简单、好调试，
-                     但训练那段时间十几个 worker 全在空转（实测每轮 72 局里约 1/3 时间训练）。
-    AsyncCollector—— 异步：后台线程持续保持若干任务在飞，主线程随时能拿走已完成的样本去训练。
-                     两者重叠后吞吐约 ×1.5，而且 GPU 不再空转 —— 于是可以放心把
-                     "每几局更新一次"调小、多要一些梯度步数。
+Windows spawn 硬要求：worker 函数在模块顶层、参数可 pickle；顶层不建网络/碰 GPU；worker 里 torch.set_num_threads(1)。调度：ActorPool 同步轮次 / AsyncCollector 异步（跑训练用异步那个）。
 """
 import multiprocessing as mp
 import queue
@@ -46,11 +22,7 @@ def _state_cpu(net):
 
 
 def _rss_mb(pid):
-    """某个进程的常驻内存（MB）；读不到返回 None。
-
-    免装 psutil：Windows 上直接问 psapi。为什么要这个东西 —— 长训练最怕
-    "跑着跑着内存涨上去把机器拖死"，日志里留下内存曲线才说得清。
-    """
+    """某个进程的常驻内存（MB）；读不到返回 None（免装 psutil，直接问 psapi）。"""
     try:
         import ctypes
         from ctypes import wintypes
@@ -85,18 +57,18 @@ def _rss_mb(pid):
 
 
 def _worker_main(job_q, out_q, cfg, worker_id):
-    """worker 主循环：收任务 → 跑几局 → 回传样本。
-
-    任何异常都打包成 ("ERROR", traceback) 回传 —— 子进程静默崩溃是这类改造
-    最坑的地方，宁可让主进程拿到 traceback 直接报错。
-    """
-    torch.set_num_threads(1)                     # 见文件头第 3 条
+    """worker 主循环：收任务 → 跑几局 → 回传样本；异常打包成 ("ERROR", traceback) 回传。"""
+    torch.set_num_threads(1)                     # N 个 worker 各开多线程会互相抢核
     device = torch.device("cpu")                 # worker 只做小批量前向，CPU 足够，也不抢显存
 
     from model_v2 import LSTMQNet                # 延迟 import：避免顶层建网络
     net = LSTMQNet(hidden=cfg.hidden, lstm_hidden=cfg.lstm_hidden).to(device)
     net.eval()
     pool = OpponentPool(cfg.opponent_pool_size)  # 每个 worker 本地维护自己的对手池
+    douzero_agent = None
+    if getattr(cfg, "douzero_prob", 0.0) > 0:
+        from agents.douzero_agent import DouZeroAgent     # 延迟 import，且只在启用时加载
+        douzero_agent = DouZeroAgent(cfg.douzero_dir, device=device)
     episodes_done = 0
 
     while True:
@@ -114,6 +86,9 @@ def _worker_main(job_q, out_q, cfg, worker_id):
                 out.extend(collect_episode_lstm(
                     net, device, epsilon, cfg.gamma, seed=seed_start + i,
                     pool=pool, opponent_prob=opponent_prob, lam=cfg.lam,
+                    douzero_prob=getattr(cfg, "douzero_prob", 0.0),
+                    douzero_agent=douzero_agent,
+                    douzero_landlord_prob=getattr(cfg, "douzero_landlord_prob", 0.6667),
                 ))
                 episodes_done += 1
             out_q.put((worker_id, out, n_episodes))
@@ -144,11 +119,7 @@ class ActorPool:
                          for w in range(n_workers)]
 
     def collect(self, net, episodes, epsilon, opponent_prob, send_weights, timeout=900):
-        """下发一轮任务并收齐样本，返回样本列表。
-
-        收结果时带超时 + 存活检查：worker 挂掉要**立刻报错**，
-        不能让主进程永远卡在 out_q.get() 上（一晚上的训练最怕这种静默挂起）。
-        """
+        """下发一轮任务并收齐样本，返回样本列表；带超时 + worker 存活检查，挂掉立刻报错。"""
         n_jobs = max(1, -(-episodes // self.episodes_per_job))     # 向上取整
         per_job = -(-episodes // n_jobs)
         weights = _state_cpu(net) if send_weights else None
@@ -188,17 +159,9 @@ class ActorPool:
 
 
 class AsyncCollector:
-    """异步采集 —— 后台线程喂任务 / 收结果，主线程专心训练。
+    """异步采集 —— 后台线程维持 in_flight 个任务在飞，主线程随时 drain() 取走已完成样本去训练。
 
-    与 ActorPool 的差别只有"谁在等谁"：
-        同步：主线程下发一轮 → 阻塞等全部回传 → 训练 → 再下发。训练时 worker 全空转。
-        异步：后台线程维持 in_flight 个任务在飞，回传了就顺手补新任务；
-              主线程想训练时 drain() 一把已完成的样本就行。两者重叠。
-    线程为什么可行（GIL 不是障碍）：
-        这个线程只做队列 I/O 和 pickle（都会释放 GIL），真正吃 CPU 的牌局模拟在子进程里。
-    陈旧度（staleness）：
-        任务里带的是"下发那一刻"的权重快照，所以最坏落后 in_flight × episodes_per_job 局。
-        in_flight 默认 2×worker 数，相对几十万局的训练可以忽略。
+    后台线程只做队列 I/O 和 pickle（释放 GIL），牌局模拟在子进程；staleness 上限 = in_flight × episodes_per_job 局。
     """
 
     def __init__(self, n_workers, cfg, seed_base=0, episodes_per_job=6, in_flight_jobs=None):
@@ -313,12 +276,7 @@ class AsyncCollector:
                 dispatched += 1
 
     def _revive_dead_workers(self):
-        """worker 崩了就重新拉起来 —— 挂一个不能让整晚白跑。
-
-        返回"因为这次重启而丢失的在飞任务数（估算）"：死掉的 worker 手上那几局永远
-        不会回传，所以要把它从在飞计数里扣掉，否则管道会慢慢饿死。
-        数量只能估（主进程不知道队列里的任务被谁领走了），按 in_flight/worker 数算。
-        """
+        """worker 崩了就重新拉起来；返回丢失的在飞任务数（估算，按 in_flight/worker 数），调用方要把它从在飞计数里扣掉，否则管道会饿死。"""
         lost = 0
         per_worker = max(1, self.in_flight // self.n_workers)
         for i, w in enumerate(self._workers):

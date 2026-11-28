@@ -1,11 +1,6 @@
-"""LSTM 玩家 —— 与 v1 的 AIAgent 同构，区别只在"记忆"从哪来。
+"""LSTM 玩家 —— 与 v1 的 AIAgent 同构，打分输入 = 静态块 ⊕ LSTM 读公共动作历史的记忆向量（v1 是固定 12 手窗口块）。
 
-v1：打分的输入 = 编码器给的固定 12 手窗口块（每个局面各自独立）。
-v2：打分的输入 = 静态块 ⊕ LSTM 读完整条公共动作历史得到的记忆向量。
-
-记忆是**公共的**：谁出了什么牌是公开信息，所以三家共用同一条序列；
-每个玩家自己维护一份 records（因为三家各自要记整局的动作），
-打自己那一手前先看完历史，出完牌后把这一手追加进去（observe）。
+记忆是公共的（三家共用同一条序列）；各家自己维护 records，出完牌 observe 追加这一手。
 """
 import random
 
@@ -18,11 +13,7 @@ from encoding_v2 import (STATIC_DIM, encoder_for, frames_from_records_np,
 
 
 def observe_all(agents, pid, counts, info, landlord):
-    """把一手动作告诉所有"需要记忆"的玩家。
-
-    随机/贪心玩家没有 observe（不需要记忆），这里静默跳过 —— 用一个鸭子类型的
-    探测即可，不必去改 v1 里已经冻结的那几个 agent。
-    """
+    """把一手动作告诉所有"需要记忆"的玩家（没有 observe 的静默跳过）。"""
     for ag in agents:
         observe = getattr(ag, "observe", None)
         if observe is not None:
@@ -40,9 +31,8 @@ class LSTMAgent:
         self.records = []                       # list[21 floats]，本局的公共动作历史
         self._encode = encoder_for(net)         # 按权重宽度自动挑 169 / 210 / 241 编码器
         self.last_q = 0.0                       # 上一个决策点的 V = max_a Q(s,a)（λ-return 要用）
-        # 对手身份位（静态块第 240 维）：这局我的对手是不是冻结快照。
-        # 决策打分用的静态向量必须和存进训练样本的一致 —— 否则训练见 1、决策永远见 0，
-        # 这一维就成了只在训练分布里出现的噪声。评估/游戏对手是随机/贪心/人类，默认 0。
+        # 对手身份位（静态块第 240 维）：这局我的对手是不是冻结快照；
+        # 决策打分用的静态向量必须和存进训练样本的一致。评估/游戏对手是随机/贪心/人类，默认 0。
         self.opp_frozen = float(opp_frozen)
 
     # ---------- 记忆 ----------
@@ -65,11 +55,7 @@ class LSTMAgent:
 
     @torch.no_grad()
     def score(self, static_vec, memory, actions):
-        """给一批候选动作打分，返回 Python 浮点列表（长度 = 候选个数）。
-
-        同一个局面（静态块 + 记忆）对 N 个候选是**同一份**，所以走
-        net.score_candidates：共享段只算一次，而不是把整条 428 宽的前向跑 N 遍。
-        """
+        """给一批候选动作打分，返回 Python 浮点列表（长度 = 候选个数）；走 net.score_candidates，共享段只算一次。"""
         if not actions:
             return []
         static = torch.as_tensor(static_vec, dtype=torch.float32, device=self.device)
@@ -80,9 +66,7 @@ class LSTMAgent:
     def choose(self, game):
         """在当前局面选一个动作（ε-greedy），返回 (counts, info)。
 
-        无论走不走探索，**都**把候选动作打一遍分，并把最大值记进 self.last_q ——
-        那是"这个决策点上的价值 V"，λ-return 递推要用它当上一步的自举值。
-        （多算的那点前向只发生在 ε 那一小撮探索步上，换来的是一致的链式目标。）
+        无论是否探索都把候选打一遍分，最大值记进 self.last_q（该点的 V，λ-return 递推的自举值）。
         """
         actions = game.legal()
         static_vec = self._encode(game, game.current_player(), opp_frozen=self.opp_frozen)

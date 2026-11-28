@@ -1,17 +1,5 @@
-"""把 ckpt/qnet_v22.npz 变成网页能直接吃的 assets/js/weights_v22.js。
-
-为什么要这一步：
-    手机端跑的是 JS 推理（assets/js/lite_net_v2.js），它不认 .pt、也不想在网页里解
-    numpy 的 npz（那要额外一个解析器）。最省事的桥是"把每个矩阵按 float32 小端
-    原样拼成二进制，再 base64 成字符串塞进一个 JS 文件"，浏览器 atob 一次就能还原
-    成 Float32Array。整个权重约 3.4 MB，base64 后约 4.6 MB，对 APK 完全可接受。
-
-键名与 export_npz_v2.py 保持一致（lstm_w_ih / lstm_w_hh / lstm_b_ih / lstm_b_hh +
-w1..w4 / b1..b4），这样 JS 侧的解码逻辑不用再记一套新名字。
-
-跑法（在 ddz/android_app/tools/ 目录下，或直接给绝对路径）：
-    python export_weights_js.py ../../ckpt/qnet_v22.npz ../assets/js/weights_v22.js
-"""
+"""把 ckpt/qnet_v22.npz 变成网页能直接吃的 assets/js/weights_v22.js：每个张量按 float32 小端 base64 存放，浏览器 atob 一次还原成 Float32Array。
+键名与 export_npz_v2.py 保持一致，JS 侧解码不用另记一套。跑法：python export_weights_js.py ../../ckpt/qnet_v22.npz ../assets/js/weights_v22.js（在 ddz/android_app/tools/ 目录下）"""
 import base64
 import json
 import os

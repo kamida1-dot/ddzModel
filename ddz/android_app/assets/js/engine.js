@@ -1,12 +1,6 @@
 /*
- * 斗地主规则引擎 —— 浏览器可用版本（无任何 Node 专有 API，无第三方库）。
- *
- * 这是 Python 参考实现（ddz/env/cards.py、ddz/env/card_type.py、ddz/env/game.py）
- * 的逐字移植，只供安卓 WebView 使用。规则必须与训练时完全一致：
- * 详见 ddz/docs/card_types.md 与 ddz/android_app/tools/crosscheck.js 的自校验夹具。
- *
- * 牌的表示：长度 15 的点数计数数组，索引 0~14 = 3 4 5 6 7 8 9 10 J Q K A 2 小王 大王。
- * 点数值 rank_value：索引 0~12 → 3~15，小王 = 16，大王 = 17。
+ * 斗地主规则引擎 —— 浏览器可用版本（无任何 Node 专有 API、无第三方库），Python 参考实现（ddz/env/）的逐字移植，规则必须与训练时完全一致。
+ * 牌 = 长度 15 的点数计数数组，索引 0~14 = 3 4 5 6 7 8 9 10 J Q K A 2 小王 大王；rank_value：索引 0~12 → 3~15，小王 16，大王 17。
  */
 (function (root) {
   'use strict';

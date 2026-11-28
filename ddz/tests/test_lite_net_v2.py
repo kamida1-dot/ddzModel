@@ -1,12 +1,5 @@
 """验收测试：v2 的 numpy 推理后端（与 torch 数值等价 / 与 LSTMAgent 打分一致 / 打包保持零 torch）。
-
-运行（在 ddz/ 目录下）：python -m pytest tests/test_lite_net_v2.py -q
-
-为什么这个文件必须写在改 play.py 之前：
-    发给别人的 exe 里跑的是 numpy 版。只要它和训练出来的 torch 版有任何偏差，
-    "我跟他打的那几局"分析的就是另一个模型，诊断结论全废。
-    所以先把等价性钉死，再去改 play.py。
-"""
+运行（在 ddz/ 目录下）：python -m pytest tests/test_lite_net_v2.py -q"""
 import pathlib
 import random
 import re

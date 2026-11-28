@@ -1,16 +1,6 @@
 """本机实时面板 —— 训练时打开浏览器就能看曲线，不用等训练结束。
 
-结构（三块）：
-    1) DASHBOARD_HTML：单文件页面（零外部依赖，自带一小段 JS）
-    2) _Handler      ：两个路由 —— "/" 给页面，"/live.json" 给数据
-    3) start_server  ：把服务起在后台线程，跟训练同一个进程，Ctrl+C 一起停
-
-为什么 BT 用后台线程而不是单开进程：
-    单进程最省事（跟 v1 训练一样），面板只做"读文件 + 回包"，开销可以忽略。
-    训练主线程该干嘛干嘛，互不打扰。
-
-页面刷新方式：JS 每 2 秒 fetch 一次 /live.json 重画。
-    不做 websocket / SSE —— 2 秒粒度看训练曲线完全够用，实现简单到不会出 bug。
+结构：DASHBOARD_HTML 单文件页面 + _Handler 两个路由（"/" 页面、"/live.json" 数据）+ start_server 后台线程（与训练同进程，Ctrl+C 一起停）；JS 每 2 秒 fetch 一次 /live.json 重画。
 """
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -372,14 +362,9 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def start_server(stats_path, port=DEFAULT_PORT, host="127.0.0.1"):
-    """在后台线程起服务，返回 (httpd, url)。port=0 表示随机挑一个空闲端口。
+    """在后台线程起服务，返回 (httpd, url)；port=0 表示随机挑一个空闲端口。
 
-    默认只绑 127.0.0.1（仅本机可访问）—— 不弹防火墙授权、外人连不上。
-    以后想让手机也看，把 host 改成 "0.0.0.0" 即可（需同一 WiFi）。
-
-    端口被别的软件独占时不报错退出，退到系统给的空闲端口（很多软件会用
-    SO_EXCLUSIVEADDRUSE 独占端口，此时再绑会拿到 WinError 10013）——
-    一个端口号不该让整场训练起不来。真实端口从返回的 url 里读。
+    默认只绑 127.0.0.1（仅本机可访问）；端口被别的软件独占时退到系统给的空闲端口（WinError 10013 就属于这种），真实端口从返回的 url 里读。
     """
     try:
         httpd = _Server((host, port), _Handler)

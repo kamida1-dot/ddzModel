@@ -1,7 +1,5 @@
-"""牌型识别、比较与合法动作枚举 —— 阶段 1 的核心逻辑。
-
-规则细节见 docs/card_types.md。
-测试：tests/test_card_type.py（classify、beats）、tests/test_legal_moves.py（legal_moves）。
+"""牌型识别、比较与合法动作枚举。规则细节见 docs/card_types.md；
+测试：tests/test_card_type.py、tests/test_legal_moves.py。
 """
 from enum import IntEnum, unique
 from itertools import combinations
@@ -41,12 +39,9 @@ def _consecutive(idxs):
 
 
 def classify(counts):
-    """识别一手牌的类型。
+    """识别一手牌的类型（counts 为长度 15 的点数计数数组），返回 (ComboType, 主点数, 长度参数)；不合法返回 None。
 
-    参数: counts —— 长度 15 的点数计数数组（打出去的这一手牌）
-    返回: (ComboType, 主点数 rank_value, 长度参数)；不合法返回 None
-      - 主点数: 三带/四带类 = 三张(四张)的点数；顺子/连对/飞机 = 最大点数
-      - 长度参数: 顺子=张数；连对=对数；飞机及带翅膀=机体组数；其余=1
+    主点数: 三带/四带类 = 三张(四张)的点数、顺子/连对/飞机 = 最大点数；长度参数: 顺子=张数、连对=对数、飞机及带翅膀=机体组数、其余=1。
     """
     n = sum(counts)
     if n == 0:
@@ -131,12 +126,9 @@ def classify(counts):
 
 
 def beats(a, b) -> bool:
-    """判断 a 能否压过 b。a/b 都是 classify() 返回的三元组。
+    """判断 a 能否压过 b（a/b 都是 classify() 返回的三元组）。
 
-    规则：
-    - b 是 PASS → 任何合法 a 都能出（True）
-    - 王炸 > 炸弹 > 其他所有类型
-    - 其余必须同类型且长度参数相同，比主点数
+    王炸 > 炸弹 > 其他所有类型；b 是 PASS → 任何合法 a 都能出；其余必须同类型且长度参数相同，比主点数。
     """
     a_type, a_main, a_len = a
     b_type, b_main, b_len = b
@@ -172,10 +164,9 @@ def _merge(base, extra):
 
 
 def _choose(size, pool):
-    """从 pool=[(点数索引, 可用张数), ...] 中取 size 张的所有计数组合。
+    """从 pool=[(点数索引, 可用张数), ...] 中取 size 张的所有计数组合，返回 [{索引: 张数}, ...]。
 
-    同一点数的牌互不可区分，所以直接枚举"每个点数取几张"；
-    返回 [{索引: 张数}, ...]，每个组合恰好 size 张，互不重复。
+    同一点数的牌互不可区分，直接枚举"每个点数取几张"，组合恰好 size 张、互不重复。
     """
     if size == 0:
         return [{}]
@@ -193,15 +184,9 @@ def _choose(size, pool):
 
 
 def legal_moves(hand_counts, last_move):
-    """枚举当前玩家所有合法出牌动作。
+    """枚举当前玩家所有合法出牌动作（hand_counts 为长度 15 计数数组，last_move 为上家三元组，新一轮领出为 None）。
 
-    参数:
-      hand_counts —— 当前玩家手牌（长度 15 计数数组）
-      last_move   —— 上家出牌的 (type, main, len) 三元组；新一轮领出为 None
-    返回: 动作列表，每个动作 = (出牌的 counts, classify 三元组)
-      - 领出（last_move=None）：必须出牌，不含 PASS
-      - 跟牌：总是可以 PASS；其余动作都能压过 last_move
-      - 同一组出牌只出现一次；动作类型/点数以 classify() 的识别为准
+    返回 [(出牌的 counts, classify 三元组), ...]：领出不含 PASS；跟牌总可 PASS 且都能压过 last_move；同一组出牌只出现一次。
     """
     hand = list(hand_counts)
     found = {}                       # counts 元组 → (counts, 三元组)，天然去重

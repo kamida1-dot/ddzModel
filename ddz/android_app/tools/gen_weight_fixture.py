@@ -1,21 +1,5 @@
-"""生成"JS 推理 vs torch 推理"的数值夹具 —— 手机端模型自欺的最后一道闸。
-
-为什么必须做：
-    assets/js/lite_net_v2.js 与 encoding_v2.js 是 Python 的逐字移植，但"逐字"是
-    人写的，门顺序（i,f,g,o）、归一化常数、块偏移任何一处抄错都不会报错，
-    只会算出一个"手感相似"的模型。这里用同一批输入分别过 torch 和 JS，
-    逐位比数值，把这些静默错误钉死。
-
-夹具装两块，分别隔离两类错误：
-    seq  取真实牌局的公共动作帧序列（长度 0~几十），比 LSTM 记忆向量 → 只测前向
-    enc  取真实对局局面，比静态块(241)与帧(93) → 只测编码
-    （seq 样本里同时给出静态/动作/记忆 → torch 打分，顺带把打分头也测掉）
-
-跑法（在 ddz/ 目录下）：
-    python android_app/tools/gen_weight_fixture.py ckpt/qnet_v22.pt
-再在 android_app/tools/ 下：
-    node crosscheck_weights.js
-"""
+"""生成"JS 推理 vs torch 推理"的数值夹具 —— 同一批输入分别过 torch 和 JS 逐位比对，把移植抄错（门顺序/归一化常数/块偏移）导致的静默偏差钉死。
+夹具分 enc（编码）与 seq（LSTM 前向 + 打分）两块。跑法（ddz/ 下）：python android_app/tools/gen_weight_fixture.py ckpt/qnet_v22.pt；再在 android_app/tools/ 下：node crosscheck_weights.js"""
 import json
 import os
 import sys
@@ -55,11 +39,7 @@ def _load(ckpt):
 
 
 def _run_game(seed, steps):
-    """走一局，返回 (开局快照, 走到第 steps 手的动作流水)。
-
-    开局快照（hands/landlord/bottom）必须是"叫完地主、还没出牌"那一刻 ——
-    JS 侧靠它注入同一副牌，再重放流水才能对上。
-    """
+    """走一局，返回 (开局快照, 走到第 steps 手的动作流水)。开局快照必须是"叫完地主、还没出牌"那一刻，JS 侧靠它注入同一副牌再重放流水才能对上。"""
     game = Game(seed=seed)
     snap = {"hands": [list(h) for h in game.hands],
             "landlord": game.landlord,

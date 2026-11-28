@@ -1,8 +1,4 @@
-"""训练超参数。全部用默认值就能直接开跑；要调参改这里一处。
-
-@dataclass 是 Python 的语法糖：下面每行"字段: 类型 = 默认值"会自动变成
-__init__ 的参数，写成 Config(lr=1e-3) 即可覆盖。
-"""
+"""训练超参数。全部用默认值就能直接开跑；要调参改这里一处。"""
 from dataclasses import dataclass
 
 
@@ -27,6 +23,15 @@ class Config:
     opponent_prob: float = 0.3       # 多大比例的局用历史快照坐对手位（0 = 退回纯自博弈）
     pool_snapshot_every: int = 500   # 每多少局把当前权重存一份进池
 
+    # --- 外部强对手：DouZero 公开预训练权重（0 = 关闭）---
+    douzero_prob: float = 0.0        # 多大比例的局进入 DouZero 剧本对练（与快照局互斥）
+    douzero_dir: str = "baselines/douzero_WP"   # 三个 ckpt 所在目录
+    douzero_landlord_prob: float = 0.6667   # 剧本A（模型地主）占比；A产1条样本链、B产2条，2/3 ≈ 1:1
+
+    # --- vs DouZero 专项评估（双剧本，写 report/douzero_data.js 给网页用）---
+    eval_douzero_every: int = 100_000   # 局；0 = 关闭
+    eval_douzero_games: int = 100       # 每次每剧本打多少局
+
     # --- 节奏与日志 ---
     episodes_per_update: int = 2     # 每采集多少局做一次参数更新
     log_every: int = 200             # 每多少局打印一次
@@ -50,12 +55,7 @@ class Config:
 
 @dataclass
 class ConfigV2(Config):
-    """v2（LSTM 历史建模 + 多进程采集）的超参。
-
-    为什么不直接用 v1 那套：v1 的默认值是按「3000 局、单进程」设计的
-    （ε 在 5000 局内就衰减到底、buffer 每 2000 局清空）。直接搬过来跑百万局，
-    等于后 99% 都在弱探索里磨。这里按"一晚上几百万局"重新定。
-    """
+    """v2（LSTM 历史建模 + 多进程采集）的超参，按百万局量级重新定。"""
 
     # --- 网络 ---
     lstm_hidden: int = 128                   # LSTM 记忆向量维度

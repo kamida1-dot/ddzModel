@@ -1,26 +1,6 @@
-"""训练入口 —— 把采集（actor）与更新（learner）串起来。
+"""训练入口 —— 把采集（actor）与更新（learner）串成单进程循环。
 
-跑法（在 ddz/ 目录下）：
-    python run_train.py                              # 默认 3000 局，只训练
-    python run_train.py 200                          # 跑 200 局（先小规模验证 pipeline）
-    python run_train.py 3000 --live                  # 训练 + 本机实时面板
-    python run_train.py 3000 --live --eval-every 300 --eval-games 100 --port 8001
-
---live 做的三件事：
-    1) 每 eval_every 局自动评估一次胜率（对手是随机 AI），把结果写成曲线上的一个点
-    2) 每次打印日志时把"当前局数 / ε / 近期 loss"写进快照，面板顶部数字是活的
-    3) 在本机起一个小服务，浏览器打开就能看 —— 与训练同进程，只监听本机端口
-
-为什么评估嵌在训练里而不是另开一个脚本：
-    另开脚本只能读到"存盘那一刻"的旧权重。嵌在循环里读到的是当下网络，
-    所以曲线才是真·实时；而且评估点和训练局数是同一时间轴，横轴直接就是训练进度。
-
-v1 为什么是单进程：
-    采集和更新在同一个进程里顺序跑 —— 最简单、最好调试。先跑通 pipeline，
-    确认 loss 会降、不崩，再考虑性能。
-
-v2 才拆多进程（CPU 进程池采集 + 主进程训练），理由是：
-    环境模拟（跑牌局）是纯 CPU 计算，是真正的瓶颈；GPU 大部分时间在等数据。
+跑法（在 ddz/ 目录下）：python run_train.py [局数] [--live] [--eval-every N] [--eval-games N] [--port P]；--live 起本机实时面板并每 eval_every 局自动评估一次。
 """
 import os
 import sys
@@ -47,10 +27,7 @@ def pick_device():
 
 
 def parse_args(raw):
-    """解析 --flag value / --flag=value；不带 -- 的参数按位置参数收集（数字=局数）。
-
-    不用 argparse 的原因：参数就这么几个，手写十几行看得更清楚，也不多一层报错信息。
-    """
+    """解析 --flag value / --flag=value；不带 -- 的参数按位置参数收集（数字=局数）。"""
     opts, pos = {}, []
     i = 0
     while i < len(raw):
@@ -72,11 +49,7 @@ def parse_args(raw):
 
 
 def _log_eval(stats, net, device, episode, cfg, baseline):
-    """跑一次评估，把结果写成曲线上的一个点；返回可复用的基准。
-
-    评估用固定的 seed，所以每个评估点面对的是同一批牌局 —— 前后可比，
-    曲线上的波动才真的是模型在变，而不是运气在变。
-    """
+    """跑一次评估，把结果写成曲线上的一个点；返回可复用的基准（评估用固定 seed，各评估点面对同一批牌局、前后可比）。"""
     data = full_evaluation(net, device, games=cfg.eval_games, seed=0, baseline=baseline)
     m, b = data["model"], data["baseline"]
     point = {

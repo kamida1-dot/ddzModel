@@ -1,25 +1,7 @@
-"""值校准诊断 —— 用蒙特卡洛真值给模型的 Q 打分，替代"看胜率蒙调参"。
+"""值校准诊断 —— 用蒙特卡洛真值给模型的 Q 打分（固定的一批局面 + 固定候选动作，可复现、方差小、与特征版本无关）。
 
-为什么要它：
-    胜率是唯一的最终裁判，但它噪声极大：150 局的农民位 ±9%，而我们要分辨的差异常常只有 3~5%，
-    于是每次实验都在噪声里下判断（我们确实在 79~88% 之间震荡了 40 万局看不出趋势）。
-    这里换一把便宜得多的尺子：在**固定的一批局面 + 固定的一批候选动作**上，
-    用蒙特卡洛回放算出每个 (局面, 动作) 的真实价值，再看模型的 Q 有多"校准"。
-    同一批局面、同一个回放策略 → 可复现、方差极小，而且**与特征版本无关**
-    （真值只由策略决定，不随编码变），所以它能干净地回答"加特征有没有用"。
-
-真值用两个固定策略算：
-    Q^π(s,a) = "先走 a，之后按 π 走到底"的折扣回报（我方视角）。
-    π 只要在所有对照里保持同一个，比出来的差异就有意义。
-    贪心策略是确定性的 → 一次回放就是真值（方差 0）；随机策略要平均若干次才稳。
-
-顺带一个副作用：这两个真值就是一对**监督标签**，可以直接拿去短训一个小网络做
-"特征 A/B"（几分钟一轮），不必跑几十万局自博弈。
-
-跑法（在 ddz/ 目录下）：
-    python run_calib.py build                        # 生成夹具 → report/calib_fixture.json
-    python run_calib.py eval ckpt/qnet_v2.pt         # 给某个权重打分
-    python run_calib.py eval ckpt/qnet_v2.pt --tag before
+真值：Q^π(s,a) = 先走 a、之后按 π 走到底的折扣回报；π 在所有对照里必须保持同一个，比出来的差异才有意义。
+跑法（在 ddz/ 目录下）：python run_calib.py build 生成夹具；python run_calib.py eval ckpt/qnet_v2.pt [--tag before] 打分。
 """
 import argparse
 import copy
@@ -49,8 +31,7 @@ REPORT_DIR = "report"
 def _rollout_value(game, player, policy_factory, seed, gamma=GAMMA):
     """从当前局面（已经走过候选动作）继续打到底，返回该玩家的折扣回报。
 
-    与采集器同一套折算：第 i 步的 G = γ^(N-1-i)·z。这里"打完候选动作"之后还剩 extra 步，
-    所以 G = γ^extra · z[player]。
+    与采集器同一套折算：打完候选动作之后还剩 extra 步，所以 G = γ^extra · z[player]。
     """
     g = copy.deepcopy(game)
     agents = [policy_factory(seed + 7 * s) for s in range(3)]

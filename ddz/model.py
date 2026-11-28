@@ -1,24 +1,4 @@
-"""Q 网络 —— 阶段 3 的"大脑"：535 维输入 → 1 个分数（Q 值）。
-
-结构（就是讲过的那款 MLP）：
-    535 → 512 → 512 → 512 → 1
-    每层做一件事：y = ReLU(W·x + b)；最后一层不加 ReLU，要的是原始分数。
-
-训练时怎么用（阶段 3 的循环里）：
-    state_vec = encode_state(game, p)                    # 局面 → 445 维
-    for counts, info in game.legal():                    # 逐个候选动作
-        action_vec = encode_action(counts, info)         # 动作 → 90 维
-        q = net(tensor([state_vec + action_vec]))        # 网络给这个动作打分
-    # 选 q 最大的动作出牌
-
-三个 PyTorch 概念（对照 C 的理解）：
-    nn.Module  —— 网络基类（像"结构体壳"）；forward() 是前向计算的入口
-    nn.Linear  —— 全连接层 = 权重矩阵 W + 偏置 b；做的就是 y = Wx + b
-    nn.ReLU    —— 逐元素 max(0, x)，提供非线性（没有它多层会塌成一层）
-
-    自动求导：对输出调用 .backward()，PyTorch 会把梯度自动算到每个参数上，
-    不需要手写链式法则——阶段 3 训练循环里会亲眼看到。
-"""
+"""Q 网络 —— 535 维输入（状态 445 + 动作 90）→ 512×3 → 1 的 MLP，末层不加 ReLU 输出原始 Q 值。"""
 import torch
 import torch.nn as nn
 

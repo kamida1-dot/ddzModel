@@ -1,15 +1,6 @@
 """把训练出来的 PyTorch 权重转成 numpy 格式（ckpt/qnet.pt → ckpt/qnet.npz）。
 
-为什么单独一个文件：
-    lite_net.py 必须保持"零 torch" —— 打包 exe 时 PyInstaller 会顺着 import
-    把 torch 整个塞进包里（光 torch 就 4.2 GB）。所以 torch 只允许出现在这里，
-    而这个文件不参与打包。
-
-跑法（在 ddz/ 目录下）：
-    python export_npz.py                        # ckpt/qnet.pt → ckpt/qnet.npz
-    python export_npz.py ckpt/other.pt out.npz  # 指定输入输出
-
-每次训练出新权重后都要重新导一次，人机对战（以及打包的 exe）才能用上新模型。
+torch 只允许出现在本文件（lite_net.py 必须保持"零 torch"，打包 exe 时 PyInstaller 才不会把 torch 塞进包里），且本文件不参与打包；每次训练出新权重后都要重新导一次。
 """
 import os
 import sys

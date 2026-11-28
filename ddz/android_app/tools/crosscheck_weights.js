@@ -18,7 +18,8 @@ const JS_DIR = path.join(__dirname, '..', 'assets', 'js');
 require(path.join(JS_DIR, 'engine.js'));
 require(path.join(JS_DIR, 'encoding_v2.js'));
 require(path.join(JS_DIR, 'lite_net_v2.js'));
-require(path.join(JS_DIR, 'weights_v22.js'));
+const WEIGHTS = process.env.DDZ_WEIGHTS || 'weights_v25.js';
+require(path.join(JS_DIR, WEIGHTS));
 
 const DDZ = globalThis.DDZ;
 const DDZEnc = globalThis.DDZEnc;

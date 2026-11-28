@@ -1,11 +1,5 @@
-"""v2 网络验收：形状、空序列、mask 不污染记忆。
-
-其中 mask 那两条是本项目 v2 最关键的一致性检查：
-    训练时一批样本的序列长度不一、要补齐；推理时序列是原长。
-    如果补齐的帧混进记忆，训练看到的记忆就和推理时的不一样 —— 模型会自我欺骗。
-
-运行（在 ddz/ 目录下）：python -m pytest tests/test_lstm_net.py -q
-"""
+"""v2 网络验收：形状、空序列、mask 不污染记忆（补齐帧混进记忆会让训练与推理看到的记忆不一致）。
+运行（在 ddz/ 目录下）：python -m pytest tests/test_lstm_net.py -q"""
 import torch
 
 from encoding import ACTION_DIM

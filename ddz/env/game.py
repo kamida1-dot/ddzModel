@@ -1,35 +1,6 @@
-"""斗地主整局状态机 —— RL 里的"环境"（Environment）。
+"""斗地主整局状态机（RL 的"环境"）：reset → legal → step → winner/payoffs。
 
-一局的四个状态：发牌 → 叫地主 → 出牌循环 → 结算
-
-对外接口（训练循环就靠这几个方法）：
-    game = Game(seed=42)
-    game.reset()                    # 洗牌发牌、定地主，回到开局
-    while not game.is_over():
-        action = random.choice(game.legal())
-        game.step(action)
-    game.winner(), game.payoffs()
-
-数据流：
-    cards.py       牌的表示（长度 15 的计数数组）
-    card_type.py   牌型识别 / 比较 / 合法动作枚举
-    game.py        本文件：把上面两者组装成一局可玩的游戏
-
-内部状态（都是 self.xxx）：
-    hands        list[3]       三家手牌（长度 15 计数数组）
-    landlord     int           地主玩家 id（0/1/2）
-    bottom       list          底牌（阶段 2 编码会用到）
-    current      int           当前该谁行动
-    last_move    tuple | None  牌桌上那手牌的 (type, main, len)；None = 新一轮领出
-    last_player  int | None    最后一个"真正出牌"（非 PASS）的玩家
-    pass_count   int           当前连续 PASS 次数
-    history      list          出牌流水 [(玩家 id, counts)]；PASS 记全 0 counts
-    _winner      int | None    赢家玩家 id
-
-约定：
-    - 玩家 id 固定 0/1/2，行动顺序 0→1→2→0…；出牌阶段第一手由地主领出
-    - step(action) 的 action 必须是 legal() 的返回值之一（为性能不做校验）
-    - v1 简化：地主随机指定、得分固定 ±1（叫分、炸弹翻倍以后再加）
+约定：玩家 id 固定 0/1/2、行动顺序轮转，出牌阶段第一手由地主领出；step 的 action 必须来自 legal()（为性能不做校验）；v1 简化：地主随机指定、得分固定 ±1。
 """
 import random
 
@@ -94,11 +65,8 @@ class Game:
     # ---------- 核心推进 ----------
 
     def step(self, action):
-        """应用一个动作并推进状态（唯一会改变游戏状态的地方）。
+        """应用一个动作并推进状态（唯一会改变游戏状态的地方）；action 必须来自 legal()。
 
-        action 必须来自 legal()：
-          - PASS：counts 全 0，三元组类型为 ComboType.PASS
-          - 出牌：从当前玩家手牌扣除 counts，更新牌桌
         两家连续 PASS 视为一轮结束：清空 last_move，由 last_player 重新领出。
         """
         counts, info = action

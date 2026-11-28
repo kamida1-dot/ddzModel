@@ -48,11 +48,7 @@ def test_last_sample_is_undiscounted():
 
 
 def test_playback_sign_and_length():
-    """ε=0 时策略是确定的：用同样 seed 重放，核对样本数与回报符号。
-
-    这是最强的检查 —— 回报符号必须等于「该步玩家自己」的终局得分。
-    符号搞反（比如给农民喂地主的 +1）是这类项目最致命的 bug。
-    """
+    """ε=0 时策略是确定的：用同样 seed 重放，核对样本数与回报符号；符号必须等于该步玩家自己的终局得分。"""
     net = make_net()
     device = torch.device("cpu")
     samples = collect_episode(net, device, 0.0, GAMMA, seed=7)

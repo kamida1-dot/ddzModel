@@ -76,11 +76,7 @@ def test_insufficient_samples_returns_none():
 
 
 def test_optimizer_state_persists_across_updates():
-    """优化器只在 __init__ 建一次：Adam 的 step 计数必须持续累加（动量不清零）。
-
-    注意 .item()：state["step"] 是张量，optimizer 是**原地**自增的，
-    不立刻取值的话前后两次读到的会是同一个张量对象。
-    """
+    """优化器只在 __init__ 建一次：Adam 的 step 计数必须持续累加（动量不清零）。注意 .item()：state["step"] 是张量且被原地自增，不立刻取值前后读到同一对象。"""
     net = make_net()
     buffer = make_buffer(net)
     trainer = SeqTrainer(net, buffer, make_cfg(), device=torch.device("cpu"))

@@ -1,15 +1,4 @@
-"""v2 评估 —— 对两个固定参照物：随机 agent 和贪心 agent。
-
-为什么加了贪心基线：
-    v1 唯一的指标是"对随机 agent 的胜率"，参考价值很低（赢一个乱打的对手说明不了会打牌）。
-    贪心玩家（能出就出、出最小、留炸弹）是**固定不变、可复现**的参照物，
-    它不会随模型变强而变强，所以胜率的变化才真的说明模型在变。
-
-设计沿用 v1 的三条（这三条是对的，不重造）：
-    1) 固定 seed → 每次评估面对同一批牌局，前后可比
-    2) 座位轮换 → 模型轮流坐 0/1/2 位，地主和农民都经历
-    3) 分角色统计 → 地主/农民基准天差地别，混在一起会被座位比例扭曲
-"""
+"""v2 评估 —— 对随机 / 贪心两个固定参照物各评一次；沿用 v1 的固定 seed、座位轮换、分地主/农民统计。"""
 from agents.greedy_agent import GreedyAgent
 from agents.lstm_agent import LSTMAgent, observe_all
 from agents.random_agent import RandomAgent
@@ -62,11 +51,9 @@ def evaluate(net, device=None, games=DEFAULT_GAMES, seed=0, opponent="random"):
 
 
 def full_evaluation(net, device=None, games=DEFAULT_GAMES, seed=0, baselines=None):
-    """模型 vs 随机 / vs 贪心，并给出两条基准线。
+    """模型 vs 随机 / vs 贪心，返回 (data, baselines)；baselines 与训练无关，可传回复用。
 
-    返回 (data, baselines)：
-        data[kind] = {"model": _with_rates(...), "baseline": _with_rates(...)}
-        baselines 里的东西与训练无关，训练中反复评估时传回来复用（省一半时间）。
+    data[kind] = {"model": _with_rates(...), "baseline": _with_rates(...)}。
     """
     data, new_baselines = {}, {}
     for kind in ("random", "greedy"):

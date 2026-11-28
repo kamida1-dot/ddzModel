@@ -57,11 +57,7 @@ def test_action_length_param():
 
 
 def test_action_encodes_exact_cards():
-    """v2 的核心改动：同牌型同主点数，只要带的牌不同，动作向量就必须不同。
-
-    v1 只用 (类型, 主点数, 长度)，"三带一 5 带 3" 和 "三带一 5 带 4" 编出来一模一样，
-    网络被迫给两个不同动作同一个标签 —— 这是建模误差的根源。
-    """
+    """v2 的核心改动：同牌型同主点数，只要带的牌不同，动作向量就必须不同（v1 只看类型/主点/长度，两种带牌编成同一个向量）。"""
     a = encode_action(hand({5: 3, 3: 1}), (ComboType.TRIPLE_ONE, 5, 1))
     b = encode_action(hand({5: 3, 4: 1}), (ComboType.TRIPLE_ONE, 5, 1))
     assert a != b                                   # 前面 30 维相同，牌面块必须分开

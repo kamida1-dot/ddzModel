@@ -1,26 +1,6 @@
-"""v2 编码 —— LSTM 版：静态块 + 公共动作历史。
+"""v2 编码 —— LSTM 版：静态块 + 公共动作历史（v1 把历史压成固定 12 手窗口，v2 交给 LSTM 读整局）。
 
-与 v1（encoding.py，保留不动，服务已冻结的 MLP 模型和已打包的工具）的区别只有一处：
-    v1 把历史压成「最近 12 手」的固定窗口（块 6），窗口外的信息永久丢失；
-    v2 把整局的公共动作按时间顺序交给 LSTM 读，由网络自己决定记什么。
-
-三样东西：
-    静态块 static   169 + 41 维 = 210 维（v2.1 加了"人类基本功"四块，见下）
-                    基础：自己手牌 60 + 底牌 15 + 上家出牌 90 + 各家剩几张 3 + 是否地主 1 = 169
-                    追加（来自人类教学对照，见 docs/human_dims.md）：
-                      剩余未知牌 15      —— 外面每个点数还剩几张（人类"记牌"的核心）
-                      威胁度 3×5         —— 每家的剩牌档位 one-hot(报单/报双) + 是否我队友
-                      牌权/节奏 3        —— 是否我领出 / 上一步是否我出 / 我连出几手
-                      手牌结构 8         —— 单/对/三/炸数、最长连牌、2 数、王数、控制牌数
-    动作帧 frame    93 维 = encode_action(90) + 相对地主的出牌人 one-hot(3)
-                     （LSTM 的输入。出了什么牌、谁出的都是公开信息，不违反"不许作弊"）
-    存储记录 record 21 维 = 出牌人 one-hot(3) + 点数计数(15) + (类型, 主点数, 长度)(3)
-                     （采集时存这个，训练时由它还原 frame。特意**不做二次 classify**：
-                       像 333444555 这种多解牌型，classify 可能给出另一种解释，
-                       一旦还原出的 frame 和采集时喂给 LSTM 的不一样，训练与推理就悄悄错开）
-
-铁律：只用该玩家真实能看到的信息（自己手牌 + 公开信息），不含对手手牌点数。
-      —— 下面四块追加特征全部满足这条（都从"自己的手牌 + 公开的已出牌/剩牌数"推出来）。
+铁律：只用该玩家真实能看到的信息（自己手牌 + 公开信息），不含对手手牌点数；record 不做二次 classify（还原出的 frame 必须与采集时喂给 LSTM 的一致）。
 """
 import numpy as np
 
@@ -76,11 +56,8 @@ def _static_core(game, player):
 
 
 def _unknown_block(game, player):
-    """剩余未知牌（15 维）：外面每个点数还剩几张。
+    """剩余未知牌（15 维）：全副牌张数 − 自己手上的 − 已经打出的，人类"记牌"的核心。
 
-    这是人类"记牌"的核心：全副牌里该点数有几张 − 自己手上的 − 已经打出的。
-    它可以直接从公开信息算出来（自己手牌 + 出牌流水都是可见的），
-    但让 LSTM 从几十帧里自己聚合出这个量非常吃样本 —— 这正是"缺基本功维度"的那一类。
     底牌不用再减：那三张已经在地主手里，对"外面"来说确实还没被打出。
     """
     total = [4] * NUM_RANKS
@@ -94,12 +71,7 @@ def _unknown_block(game, player):
 
 
 def _threat_block(game, player):
-    """威胁度（3×5 维）：每家的剩牌档位 + 是不是我的队友。
-
-    人类教学里整套"配合"套路（报单/报双、地主剩一张怎么打、剩两张怎么打）
-    都建立在"谁还剩几张"这个信号上。原来的 3 个连续标量（/20）太粗，
-    这里给离散档位，并把"队友"标出来（农民才有队友，地主没有）。
-    """
+    """威胁度（3×5 维）：每家剩牌档位 one-hot（>5 / 3~5 / 2 / 1 张）+ 是否我队友（农民才有队友）。"""
     vec = []
     for s in range(3):                                           # 固定 [自己, 下家, 上家]
         n = sum(game.hands[s])
@@ -123,11 +95,7 @@ def _tempo_block(game, player):
 
 
 def _struct_block(game, player):
-    """手牌结构（8 维）：人类"牌整不整 / 能不能几手走完"的粗代理。
-
-    原始计数矩阵给了"有哪些牌"，但没给"这些牌能组成什么形状" ——
-    单张多还是对子多、有没有连牌、控制牌（A/2/王）够不够，是两码事。
-    """
+    """手牌结构（8 维）：单/对/三/炸数、最长连牌、2 数、王数、控制牌数 —— "牌整不整"的粗代理。"""
     hand = game.hands[player]
     singles = sum(1 for n in hand if n == 1)
     pairs = sum(1 for n in hand if n == 2)
@@ -144,19 +112,9 @@ def _struct_block(game, player):
 
 
 def _belief_block(game, player):
-    """信念块（2×15 维）：外面每个点数的牌，分别落在"下家 / 上家"手上的期望占比。
+    """信念块（2×15 维）：外面每个点数的牌落在"下家/上家"手上的期望占比（均匀先验下的边际分布）。
 
-    均匀先验：外面每一张未知牌独立等概率落在某个对手手里，权重 = 该家的剩牌数。
-
-        E[某家持有该点数 r 的张数] = 未知张数(r) × 该家剩牌数 / 两家剩牌数之和
-
-    归一化仍除以全副该点数张数 —— 和"剩余未知牌"块同一尺度，网络好比较。
-
-    它比"外面还剩几张"多一层信息：同样剩 3 张 2，一家只剩 1 张、另一家还剩 8 张，
-    含义天差地别（该防谁、该压谁完全不同）。
-
-    注意：这不是"学出来的后验"，而是**均匀先验下的边际分布** —— 显式信念状态的最简形式。
-    它的优点是完全由公开信息推得（自己手牌 + 已出牌 + 两家剩几张），不碰对手点数。
+    E[某家持有 r] = 未知张数(r) × 该家剩牌数 / 两家剩牌数之和；归一化除以全副该点数张数，与"剩余未知牌"块同尺度。
     """
     total = [4] * NUM_RANKS
     total[13] = total[14] = 1
@@ -206,18 +164,7 @@ def encode_static_base(game, player, **_ctx):
 def encode_static(game, player, opp_frozen=0.0, **_ctx):
     """当前版本的静态块（241 维）= v2.1 的 210 + 信念块 30 + 对手身份 1。
 
-    加这两块的动机，分别对应两条算法缺陷：
-
-      · #2 信念状态 —— v2.1 只告诉网络"外面还剩几张"，没说"可能在哪家手上"。
-        见 _belief_block：均匀先验下的边际分布，已经是显式信念状态的最简形式。
-
-      · #3 对手身份 —— 训练时对手可能是池里的冻结快照，而 frame/静态块里都没有
-        任何东西能表明"这一局对面是谁"。网络于是只能把 Q 对"对手是自己"和
-        "对手是旧快照"两个分布求平均，目标方差被抬高、策略被拉平。这里把这个
-        身份显式喂进来（1 位：0=纯自博弈，1=对面是冻结快照），Q 才不必再平均。
-
-      · 部署时（手机端 / play.py）三家都是同一个网络，opp_frozen 恒为 0 ——
-        正好对应训练里占多数的纯自博弈局，训练/推理语义一致。
+    opp_frozen: 0 = 纯自博弈、1 = 对面是冻结快照；部署时三家都是同一个网络，恒为 0，训练/推理语义一致。
     """
     vec = (encode_static_v21(game, player)
            + _belief_block(game, player)
@@ -226,9 +173,24 @@ def encode_static(game, player, opp_frozen=0.0, **_ctx):
     return vec
 
 
+DOUZERO_Z_DIM = 5 * 162                                  # DouZero 最近 15 手 → 5×162
+STATIC_DIM_V23 = STATIC_DIM + DOUZERO_Z_DIM              # 241 + 810 = 1051
+
+
+def encode_static_v23(game, player, opp_frozen=0.0, **_ctx):
+    """v2.3 静态块 = 241 维 + DouZero 式动作序列块（5×162 = 810），z 编码与 DouZero obs 逐位一致。"""
+    from agents.douzero_agent import _action_seq_array, counts_to_dz   # 延迟导入避免循环
+
+    vec = encode_static(game, player, opp_frozen=opp_frozen)
+    seq = [counts_to_dz([int(x) for x in counts]) for _, counts in game.history]
+    z = _action_seq_array(seq).reshape(-1)
+    return np.concatenate([np.asarray(vec, dtype=np.float32), z])
+
+
 ENCODERS = {STATIC_DIM_BASE: encode_static_base,
             STATIC_DIM_V21: encode_static_v21,
-            STATIC_DIM: encode_static}
+            STATIC_DIM: encode_static,
+            STATIC_DIM_V23: encode_static_v23}
 
 
 def encoder_for(net):

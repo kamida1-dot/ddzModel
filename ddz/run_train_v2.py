@@ -26,6 +26,7 @@
 """
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -123,6 +124,90 @@ def _eval_point(stats, net, device, ep, cfg, baselines):
     return baselines
 
 
+# --- vs DouZero 专项评估（双剧本）与网页数据落盘 ---
+# 公平基线：2026-10-20 240 局专项测定（三 DouZero 互打，同 seed 口径），不随训练变化
+DZ_BASELINE = {"A": 40.4, "B": 59.6, "n": 240}
+# 起点：接入剧本对练前 qnet_v23 权重的专项评估（240 局/剧本）
+DZ_START_POINT = {"ep": 9_073_128, "A": 30.4, "B": 46.2, "n": 240}
+
+
+def _write_douzero_js(cfg, points):
+    """把 vs DouZero 评估点写成 report/douzero_data.js（网页 <script src> 直接读）。"""
+    out_dir = os.path.dirname(cfg.live_path) or "."
+    data = {"updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "baseline": DZ_BASELINE, "points": points}
+    path = os.path.join(out_dir, "douzero_data.js")
+    # 保留手工写入的 final 复测结果：训练内评估重写文件时不能把它冲掉
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = json.loads(re.search(r"var DZ_DATA = (\{.*\});", f.read(), re.S).group(1))
+            if "final" in old:
+                data["final"] = old["final"]
+        except (OSError, ValueError, AttributeError):
+            pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("var DZ_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
+    return path
+
+
+def _load_douzero_points(cfg):
+    """续跑时读回已有的评估点 —— 否则重写文件会把历史轨迹覆盖成只剩起点。"""
+    path = os.path.join(os.path.dirname(cfg.live_path) or ".", "douzero_data.js")
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.loads(re.search(r"var DZ_DATA = (\{.*\});", f.read(), re.S).group(1))
+        return data.get("points", []) or []
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _eval_douzero_point(cfg, net, device, ep, dz_agent, points):
+    """双剧本各打 eval_douzero_games 局（ε=0），追加评估点并刷新网页数据。"""
+    from agents.lstm_agent import LSTMAgent, observe_all
+    from env.game import Game
+
+    n = cfg.eval_douzero_games
+    rates = {}
+    for name, model_as_landlord in (("A", True), ("B", False)):
+        wins = 0
+        for i in range(n):
+            game = Game(seed=(ep + i) * 1000)
+            landlord = game.landlord
+            agents = [None, None, None]
+            # opp_frozen=1.0：与训练侧剧本对练一致，避免身份位在训练/评估间分叉
+            if model_as_landlord:
+                agents[landlord] = LSTMAgent(net, device=device, epsilon=0.0, seed=i * 7,
+                                             opp_frozen=1.0)
+                for p in range(3):
+                    if p != landlord:
+                        agents[p] = dz_agent
+            else:
+                agents[landlord] = dz_agent
+                farmer_a, farmer_b = (p for p in range(3) if p != landlord)
+                agents[farmer_a] = LSTMAgent(net, device=device, epsilon=0.0, seed=i * 7,
+                                             opp_frozen=1.0)
+                agents[farmer_b] = LSTMAgent(net, device=device, epsilon=0.0, seed=i * 7 + 3,
+                                             opp_frozen=1.0)
+            while not game.is_over():
+                p = game.current_player()
+                action = agents[p].choose(game)
+                counts, info = action
+                observe_all(agents, p, counts, info, game.landlord)
+                game.step(action)
+            landlord_won = game.winner() == landlord
+            wins += int(landlord_won if model_as_landlord else not landlord_won)
+        rates[name] = round(wins / n * 100, 1)
+        _log(f"  [eval-dz] 剧本{name} ep {ep} | vs DouZero {rates[name]}%（{wins}/{n}）")
+
+    points.append({"ep": ep, "A": rates["A"], "B": rates["B"], "n": n, "flag": 1})
+    path = _write_douzero_js(cfg, points)
+    _log(f"  [eval-dz] 网页数据已更新 -> {path}")
+    return points
+
+
 def _wait_forever():
     """训练结束后别退出：面板留着，方便回头看曲线。"""
     _log("面板仍在运行，按 Ctrl+C 退出。")
@@ -138,9 +223,22 @@ def main(total_episodes, opts):
     for key, field in (("workers", "n_workers"), ("episodes-per-job", "episodes_per_job"),
                        ("in-flight", "in_flight_jobs"), ("broadcast-every", "broadcast_every_episodes"),
                        ("eval-every", "eval_every"), ("eval-games", "eval_games"),
-                       ("episodes-per-update", "episodes_per_update")):
+                       ("episodes-per-update", "episodes_per_update"),
+                       ("save-every", "save_every")):
         if key in opts:
             setattr(cfg, field, int(opts[key]))
+    if "douzero-prob" in opts:
+        cfg.douzero_prob = float(opts["douzero-prob"])
+    if "douzero-dir" in opts:
+        cfg.douzero_dir = opts["douzero-dir"]
+    if "douzero-landlord-prob" in opts:
+        cfg.douzero_landlord_prob = float(opts["douzero-landlord-prob"])
+    if "opponent-prob" in opts:
+        cfg.opponent_prob = float(opts["opponent-prob"])
+    if "ckpt" in opts:
+        cfg.ckpt_path = opts["ckpt"]
+    if "live-path" in opts:
+        cfg.live_path = opts["live-path"]
     if cfg.n_workers <= 0:
         cfg.n_workers = max(2, (os.cpu_count() or 4) - 8)   # 留核给主进程/系统（内存也更稳）
 
@@ -165,6 +263,9 @@ def main(total_episodes, opts):
          f" | 目标 {total} 局（本轮再跑 {total_episodes}）| 每 {cfg.episodes_per_update} 局更新一次")
     _log(f"lr {cfg.lr} | batch {cfg.batch_size} | ε {cfg.epsilon_start}→{cfg.epsilon_end}"
          f"（{cfg.epsilon_decay_games} 局内）| buffer {cfg.buffer_capacity} | 参数量 {params:,}")
+    _log(f"对手：快照 {cfg.opponent_prob:.0%} | DouZero 剧本对练 {cfg.douzero_prob:.0%}"
+         f"（{cfg.douzero_dir}，剧本A模型地主 {cfg.douzero_landlord_prob:.0%} / 剧本B模型双农民"
+         f" {1 - cfg.douzero_landlord_prob:.0%}）| 其余纯自博弈")
 
     buffer = SeqBuffer(cfg.buffer_capacity, seed=cfg.seed)
     trainer = SeqTrainer(net, buffer, cfg, device=device)
@@ -176,26 +277,42 @@ def main(total_episodes, opts):
 
     stats = None
     if "live" in opts:
+        # 旧曲线必须先读出来：LiveStats 一构造就会落盘，把文件覆盖成空快照
+        old_points, old_started = [], None
+        if offset and os.path.exists(cfg.live_path):
+            try:                                    # 续跑时把上一段的曲线接上（同一张图看全程）
+                with open(cfg.live_path, encoding="utf-8") as f:
+                    old = json.load(f)
+                old_points = old.get("points", [])
+                old_started = old.get("started_at")
+            except (OSError, ValueError):
+                pass
         stats = LiveStats(cfg.live_path, total_episodes=total, config={
             "lr": cfg.lr, "batch_size": cfg.batch_size, "gamma": cfg.gamma,
             "hidden": cfg.hidden, "lstm_hidden": cfg.lstm_hidden,
             "workers": cfg.n_workers, "eval_every": cfg.eval_every,
             "eval_games": cfg.eval_games, "resumed_from": offset,
         })
-        if offset and os.path.exists(cfg.live_path):
-            try:                                    # 续跑时把上一段的曲线接上（同一张图看全程）
-                with open(cfg.live_path, encoding="utf-8") as f:
-                    old = json.load(f)
-                stats.data["points"] = old.get("points", [])
-                stats.data["started_at"] = old.get("started_at", stats.data["started_at"])
-                stats.flush()
-            except (OSError, ValueError):
-                pass
+        if old_points:
+            stats.data["points"] = old_points
+        if old_started:
+            stats.data["started_at"] = old_started
+        stats.flush()
         try:
             _, url = start_server(cfg.live_path, port=int(opts.get("port", 0)))
             _log(f"实时面板：{url}   （与训练同进程，Ctrl+C 一起停）")
         except OSError as e:
             _log(f"实时面板启动失败：{e}")
+
+    # --- vs DouZero 网页评估：主进程留一份 DouZeroAgent，定期双剧本打分 ---
+    dz_agent, dz_points, last_dz_eval = None, [], offset
+    if stats and cfg.douzero_prob > 0 and cfg.eval_douzero_every > 0:
+        from agents.douzero_agent import DouZeroAgent
+        dz_agent = DouZeroAgent(cfg.douzero_dir, device=device)
+        dz_points = _load_douzero_points(cfg) or [DZ_START_POINT]
+        _log(f"vs DouZero 网页评估：每 {cfg.eval_douzero_every} 局，双剧本各"
+             f" {cfg.eval_douzero_games} 局（沿用 {len(dz_points)} 个历史点）"
+             f" -> {_write_douzero_js(cfg, dz_points)}")
 
     done, last_done, pending = 0, 0, 0
     deadline = _parse_deadline(opts["until"]) if "until" in opts else None
@@ -291,6 +408,16 @@ def main(total_episodes, opts):
             if stats and cfg.eval_every > 0 and ep - last_eval >= cfg.eval_every:
                 baselines = _eval_point(stats, net, device, ep, cfg, baselines)
                 last_eval = ep
+
+            # --- vs DouZero 双剧本评估（网页数据）---
+            if (dz_agent is not None and cfg.eval_douzero_every > 0
+                    and ep - last_dz_eval >= cfg.eval_douzero_every):
+                try:
+                    dz_points = _eval_douzero_point(cfg, net, device, ep, dz_agent, dz_points)
+                except Exception:                   # noqa: BLE001 —— 网页评估失败不拖垮训练
+                    _log("  ！vs DouZero 评估出错（忽略，继续训练）：\n"
+                         + traceback.format_exc())
+                last_dz_eval = ep
 
             # --- 存档（权重 + 局数，配套存）---
             if ep - last_save >= cfg.save_every:

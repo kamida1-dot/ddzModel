@@ -1,40 +1,6 @@
-"""人机对战 —— 坐下来跟模型打牌，用来"检验它的水平"（终端版）。
+"""人机对战（终端版）—— 跟模型打牌的定性诊断工具（要统计量请用 run_eval.py）。
 
-为什么需要它：
-    自动化评估（run_eval.py）只吐一个数字，看不出模型"错在哪"。人坐下来打几局，
-    能暴露三类东西：① 牌感（该留该拆、拆哪张）② 关键局面的选择 ③ 系统性怪癖。
-    所以这是**定性**诊断工具。要做统计量请用 run_eval.py —— 人打几十局根本不够，
-    噪声比信号还大。
-
-三个设计取舍：
-    1) 不让玩家打字面：顺子/连对/飞机的文本写法太容易错（"1010JQK" 到底什么意思）。
-       改成把 game.legal() 的结果编号列出，玩家输编号。副作用是能直接看到
-       "模型眼里的合法动作空间"，本身就有诊断价值。
-    2) 模型出牌时可以打印它的候选打分（--show-q）—— 这是最有诊断价值的部分：
-       不只知道它选了什么，还知道它把哪些选择排在后面、差距多大。
-    3) 输入来源做成可注入的（ask 参数），这样测试能脚本化驱动一整局，
-       不需要真的敲键盘。
-
-跑法（在 ddz/ 目录下）：
-    python export_npz_v2.py         # 先导权重：ckpt/qnet_v2.pt → ckpt/qnet_v2.npz（每次训练后都要导）
-    python play.py                  # 人坐 0 号位，对手用内置权重
-    python play.py 3                # 连打 3 局，最后给累计战绩
-    python play.py --show-q         # 打印模型每步的候选打分（强烈建议开着看）
-    python play.py --random         # 对手换成纯随机 —— 热身/对照组
-    python play.py --seat 1 --ckpt ckpt/qnet_v2.npz
-
-为什么用 numpy 权重（.npz）而不是直接读 ckpt/qnet_v2.pt：
-    这样这个工具完全不依赖 PyTorch，能打包成几十 MB 的 exe 发出去。
-    带 torch 的话成品会有 1~2 GB —— 你的 torch 是 CUDA 版，光它自己就 4.2 GB。
-    数值上跟 torch 版**完全一致**，有 tests/test_lite_net_v2.py 盯着。
-
-v2 与 v1 的差别（只影响这一层，玩法/界面完全没动）：
-    模型的"记忆"来自 LSTM 读整局公共动作历史，所以每个 AI 座位都要有人把
-    **每一手**（包括你出的牌）告诉它 —— 这就是下面 _observe_all 那三行的作用。
-    v1 的固定窗口编码里没有这个需求。
-
-打包成 exe（在 ddz/ 目录下，产物在 dist/DDZPlay.exe）：
-    python -m PyInstaller --onefile --name DDZPlay --add-data "ckpt/qnet_v2.npz;ckpt" --noconfirm play.py
+跑法（在 ddz/ 目录下）：python export_npz_v2.py 导权重，然后 python play.py [局数] [--seat N] [--random] [--show-q] [--ckpt path]。
 """
 import os
 import sys
@@ -50,12 +16,7 @@ MAX_STEPS = 400                     # 保险丝：正常一局几十手，超过
 
 
 def resource_path(*parts):
-    """定位"随程序一起分发"的资源（比如内置的权重文件）。
-
-    打包成 exe 后，资源被解到 sys._MEIPASS 这个临时目录；平时跑源码，则在本文件旁边。
-    两种情况下都拿到绝对路径，所以打包后的 exe 不管被放在哪、从哪个目录启动，
-    都能找到自己的权重；平时也不非得 cd 到 ddz/ 下才能跑。
-    """
+    """定位随程序分发的资源（比如内置权重文件）：打包后在 sys._MEIPASS 临时目录，平时在本文件旁边，都取绝对路径。"""
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, *parts)
 
@@ -144,11 +105,7 @@ def _last_counts(game):
 # ---------- 交互 ----------
 
 def ask_move(game, ask=input, out=print):
-    """把当前所有合法动作编号列出让人选，返回选中的 (counts, info)；输入 q 返回 None。
-
-    编号方案而不是打字面，就是为了不让人在"顺子的写法"上翻车 ——
-    而且列表本身就是信息：你一眼能看到这局能出哪些牌、模型也只能在这些里选。
-    """
+    """把当前所有合法动作编号列出让人选，返回选中的 (counts, info)；输入 q 返回 None。"""
     actions = game.legal()
     while True:
         out("")
@@ -171,11 +128,9 @@ def _make_agent(net, opponent, seed):
 
 
 def _observe_all(agents, pid, counts, info, landlord):
-    """把刚发生的一手（含 PASS）告诉所有 AI 座位。
+    """把刚发生的一手（含 PASS）告诉所有 AI 座位（随机玩家没有 observe，静默跳过）。
 
-    v2 的模型要读整局公共动作历史，所以连"你出的牌"也得让它看到 ——
-    少喂一手，它的记忆就和训练时不一样了（诊断出来的"水平"就不作数）。
-    随机玩家没有 observe（不需要记忆），这里静默跳过。
+    v2 模型要读整局公共动作历史，必须每手都喂（包括人出的牌）：少喂一手，记忆就和训练时不一样了。
     """
     for ag in agents.values():
         observe = getattr(ag, "observe", None)
@@ -184,11 +139,7 @@ def _observe_all(agents, pid, counts, info, landlord):
 
 
 def _model_move(game, seat, agent, show_q, out, human_seat):
-    """模型出牌。
-
-    决策必须走 agent.choose() —— 跟自博弈采集、评估完全同一条路径，
-    否则"我看到的模型"就不是"被评估的模型"，诊断结论会失真。
-    """
+    """模型出牌；决策必须走 agent.choose()，跟自博弈采集、评估完全同一条路径，否则诊断结论失真。"""
     actions = game.legal()
     chosen = agent.choose(game)
     if show_q and len(actions) > 1:
@@ -277,11 +228,7 @@ def fmt_summary(stats):
 # ---------- 入口 ----------
 
 def load_net(path):
-    """加载 numpy 权重。找不到 / 格式不对 / 维度对不上就返回 None，由调用方决定怎么处理。
-
-    这里必须把话说清楚，不能"悄悄换个对手接着跑" —— 否则你以为在跟训练过的模型打，
-    得出的结论会全反。
-    """
+    """加载 numpy 权重。找不到 / 格式不对 / 维度对不上就返回 None（绝不"悄悄换个对手接着跑"）。"""
     if not os.path.exists(path):
         print(f"！找不到权重文件：{path}")
         print("   → 先把训练好的权重导出成 numpy 格式：python export_npz_v2.py")

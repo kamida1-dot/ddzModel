@@ -1,8 +1,5 @@
-"""验收测试：classify 与 beats 的目标行为。
-
-运行（在 ddz/ 目录下）：python -m pytest tests -q
-全绿 = classify 与 beats 全部通过。legal_moves 的测试见 test_legal_moves.py。
-"""
+"""验收测试：classify 与 beats 的目标行为；legal_moves 的测试见 test_legal_moves.py。
+运行（在 ddz/ 目录下）：python -m pytest tests -q"""
 from env.card_type import ComboType, classify, beats
 from env.cards import counts_from_cards, JOKER_SMALL, JOKER_BIG
 

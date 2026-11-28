@@ -1,20 +1,6 @@
 """把 v2 的 LSTMQNet 权重导出成 numpy 格式（ckpt/qnet_v2.pt → ckpt/qnet_v2.npz）。
 
-为什么单独一个文件：
-    lite_net_v2.py 必须保持"零 torch"，否则 PyInstaller 会顺着 import 把 4.2 GB 的
-    CUDA 版 torch 打进 exe。所以 torch 只允许出现在本文件里，而它不参与打包。
-
-跑法（在 ddz/ 目录下）：
-    python export_npz_v2.py                          # ckpt/qnet_v2.pt → ckpt/qnet_v2.npz
-    python export_npz_v2.py ckpt/other.pt out.npz    # 指定输入输出
-
-键名合同（lite_net_v2.LiteLSTMNet 认的就是这套）：
-    lstm_w_ih [4H, 93] / lstm_w_hh [4H, H] / lstm_b_ih [4H] / lstm_b_hh [4H]
-        四块按 PyTorch 的 i, f, g, o 顺序排列，原样存 —— 切分交给 numpy 那侧做
-    w1..w4 / b1..b4
-        打分头的四层全连接（顺序 = LSTMQNet.head 里的层顺序）
-
-每次训练出新权重后都要重新导一次，人机对战和打包的 exe 才能用上新模型。
+torch 只允许出现在本文件（lite_net_v2.py 必须保持"零 torch"，否则 PyInstaller 会把 CUDA 版 torch 打进 exe），且本文件不参与打包；键名合同见 lite_net_v2.LiteLSTMNet，每次训练出新权重后都要重新导一次。
 """
 import os
 import sys

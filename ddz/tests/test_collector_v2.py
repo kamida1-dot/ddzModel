@@ -155,11 +155,7 @@ def test_lambda_chains_discount_with_real_gamma():
 
 
 def test_bootstrap_value_of_other_seat_must_not_enter_my_target():
-    """隔离性：改**别的座位**后继点的 V，我的目标一个都不许变。
-
-    旧实现按时间序串链时，idx2（座位2）的目标会吃进 idx3（座位0）的 V —— 零和下
-    那是敌方视角的价值。这个扰动测试把那条错误通路钉死。
-    """
+    """隔离性：改**别的座位**后继点的 V，我的目标一个都不许变（回归：旧实现按时间序串链会把敌方座位的 V 串进来）。"""
     base = _chain_samples([0.2, -0.5, 0.3, 0.4, -0.1, 0.9])
     perturbed = _chain_samples([0.2, -0.5, 0.3, -0.8, -0.1, 0.9])   # 只改 idx3（座位0）的 V
     t0 = lambda_targets(base, 6, (1.0, -1.0, -1.0), 1.0, 0.5)

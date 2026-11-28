@@ -158,11 +158,7 @@ def test_server_missing_file_gives_empty_shell(tmp_path):
 
 
 def test_server_falls_back_when_bind_denied(tmp_path, monkeypatch):
-    """端口绑不上时不能崩：换一个空闲端口继续跑。
-
-    直接拿本机真实端口做实验会依赖操作系统行为（Windows 上别人占着的端口反而可能绑成功），
-    所以这里把 _Server 第一次调用强制造错，只验证「退到 port=0 并报出真实端口」这条约定。
-    """
+    """端口绑不上时不能崩：换一个空闲端口继续跑。这里强造第一次失败，只验证「退到 port=0 并报出真实端口」的约定。"""
     real_server = live._Server
     addresses = []
 

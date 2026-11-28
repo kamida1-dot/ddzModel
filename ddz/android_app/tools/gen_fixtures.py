@@ -1,14 +1,5 @@
-"""用真实 Python 引擎生成跨语言自校验夹具（测试脚本，不属于引擎本体）。
-
-在 ddz/android_app/ 目录下运行（或直接给绝对路径）：
-    python tools/gen_fixtures.py
-产出：
-    tools/fixtures/legal_moves.json —— (hand, last_move) → legal_moves 完整规范化结果
-    tools/fixtures/games.json       —— 固定 seed 的随机整局轨迹 + winner/payoffs
-
-设计：本脚本只"读取"Python 引擎并序列化其结果，绝不修改 ddz/ 下任何已有 .py 文件。
-点数索引：0:3 1:4 2:5 3:6 4:7 5:8 6:9 7:10 8:J 9:Q 10:K 11:A 12:2 13:小王 14:大王
-"""
+"""用真实 Python 引擎生成跨语言自校验夹具（测试脚本，不属于引擎本体）；本脚本只"读取"引擎并序列化结果，绝不修改 ddz/ 下任何已有 .py 文件。
+跑法（ddz/android_app/ 下）：python tools/gen_fixtures.py；产出 tools/fixtures/{legal_moves,games}.json。点数索引：0:3 1:4 2:5 3:6 4:7 5:8 6:9 7:10 8:J 9:Q 10:K 11:A 12:2 13:小王 14:大王"""
 import json
 import os
 import random

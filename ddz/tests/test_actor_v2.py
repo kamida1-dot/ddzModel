@@ -1,10 +1,5 @@
-"""v2 多进程采集验收：2 个 worker 跑通一轮、权重广播与"沿用手上权重"两条路径都对。
-
-这个测试比较慢（spawn 要重新导入模块），但它是"跑一晚上"之前必须过的那道关：
-子进程静默崩溃/挂死是这类改造最容易翻车的地方。
-
-运行（在 ddz/ 目录下）：python -m pytest tests/test_actor_v2.py -q
-"""
+"""v2 多进程采集验收：2 个 worker 跑通一轮，覆盖权重广播与"沿用手上权重"两条路径。
+运行（在 ddz/ 目录下）：python -m pytest tests/test_actor_v2.py -q"""
 import time
 
 import torch
